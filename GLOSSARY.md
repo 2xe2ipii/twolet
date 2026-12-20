@@ -67,6 +67,12 @@ The pause after a **Round** that shows who won it and with what word.
 The phase after a **Match** has been decided.
 _Avoid_: Game Over
 
+### Identity
+
+**Owlet**:
+Twolet's mascot, a cocky baby owl that acts as the logo and as each player's own sidekick, reacting to that player's play.
+_Avoid_: Mascot (as a name), Twolet (for the character)
+
 ### Getting into a Match
 
 **Room**:
