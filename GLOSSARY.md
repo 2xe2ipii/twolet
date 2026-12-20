@@ -1,0 +1,97 @@
+# Twolet
+
+A real-time multiplayer word race: given two letters, players race to type a word that starts with one and ends with the other.
+
+## Language
+
+### Play
+
+**Letter Pair**:
+The two **End Letters** of a **Round**. A word answers the pair if it starts with one **End Letter** and ends with the other, in either order.
+
+**End Letter**:
+Either letter of a **Letter Pair**.
+_Avoid_: P1/P2 letter (P1/P2 name players)
+
+**Round**:
+One **Letter Pair**, raced once, ending when it is won or time runs out.
+
+**Match**:
+A whole contest made of **Rounds**, from its first **Round** until a winner is decided.
+_Avoid_: Game (reserve "Twolet"/"the game" for the product itself)
+
+**Attempt**:
+Any word a player submits during a **Race**, valid or not.
+
+**Answer**:
+An **Attempt** that is long enough, is a real word, and fits the **Letter Pair**.
+
+**Points**:
+What a player earns in a single **Round**.
+
+**Score**:
+A player's running total of **Points** across a **Match**.
+
+### Modes
+
+**Duel**:
+A **Match** between exactly two players, in which each picks one **End Letter** and the first to answer the **Letter Pair** wins the **Round**.
+_Avoid_: 1v1, Classic
+
+**Royale**:
+A **Match** among many players over a fixed number of **Rounds**, with **Points** awarded by **Finish** order.
+
+**Finish**:
+A player answering the **Letter Pair** in a **Royale** **Round**; each player can Finish at most once per **Round**.
+
+**Host**:
+The **Royale** player who starts the **Match** and can **Return to Lobby**; passes to another player if they leave.
+
+### Phases
+
+**Countdown**:
+The get-ready pause before a **Match**'s first **Round**.
+_Avoid_: Pre
+
+**Pick**:
+The **Duel** phase in which each player chooses one **End Letter**.
+
+**Race**:
+The phase in which players type against the clock to answer the **Letter Pair**.
+_Avoid_: Racing
+
+**Round Result**:
+The pause after a **Round** that shows who won it and with what word.
+
+**Match Over**:
+The phase after a **Match** has been decided.
+_Avoid_: Game Over
+
+### Getting into a Match
+
+**Room**:
+The container that players join by code and that holds them across **Matches**.
+_Avoid_: Lobby (for the container)
+
+**Lobby**:
+The phase in which a **Room** is waiting for its next **Match** to start.
+
+**Quick Match**:
+Getting into a **Match** without a code: the queue for a **Duel**, or any open **Royale** **Room** in its **Lobby**.
+
+**Private Room**:
+A **Room** that players join by sharing its code.
+
+**Match Offer**:
+A pairing proposed by the queue to two players, which each must accept or decline before a **Room** is created.
+_Avoid_: Match (for the pairing), pending match
+
+**Rematch**:
+A new **Duel** in the same **Room**, started once both players request it.
+
+**Return to Lobby**:
+The **Host** sending a **Royale** **Room** back to the **Lobby** after **Match Over**.
+_Avoid_: Rematch (for Royale)
+
+**Rejoin**:
+A disconnected player returning to their own place in a **Match** in progress.
