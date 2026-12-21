@@ -7,6 +7,7 @@ interface CloudLog {
   text: string;
   isMe: boolean;
   isError: boolean;
+  isDuplicate: boolean;
   top: number;
 }
 
@@ -24,6 +25,9 @@ export function Racing({
     return () => clearInterval(i);
   }, []);
 
+  const isBlitz = state.mode === "DUEL_BLITZ";
+  const oppName = state.myRole === "p1" ? state.names.p2 : state.names.p1;
+
   const clouds: CloudLog[] =
     state.mode === "ROYALE"
       ? []
@@ -34,8 +38,20 @@ export function Racing({
             text: entry.text,
             isMe: entry.by === "me" || entry.by === state.myRole,
             isError: entry.isError,
+            isDuplicate: entry.reason === "Already claimed",
             top: 20 + (((Math.floor(entry.id * 997) % 40) + 40) % 40),
           }));
+
+  const latestDuplicate = isBlitz
+    ? [...state.battleLog]
+        .reverse()
+        .find(
+          (entry) =>
+            entry.isError &&
+            entry.reason === "Already claimed" &&
+            now - entry.id < 2500
+        )
+    : undefined;
 
   const raceMs = state.matchSettings?.raceMs;
   const remaining = state.matchPaused
@@ -122,9 +138,11 @@ export function Racing({
             <div
               key={cloud.id}
               className={`absolute whitespace-nowrap text-2xl font-black uppercase px-4 py-2 rounded-xl backdrop-blur-sm border shadow-xl animate-[slideRight_4s_linear_forwards] ${
-                cloud.isError
-                  ? "bg-red-100 dark:bg-red-500/20 border-red-300 dark:border-red-500/50 text-red-600 dark:text-red-200"
-                  : "bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/50 text-emerald-600 dark:text-emerald-200"
+                cloud.isDuplicate
+                  ? "bg-amber-100 dark:bg-amber-500/20 border-amber-300 dark:border-amber-500/50 text-amber-700 dark:text-amber-200"
+                  : cloud.isError
+                    ? "bg-red-100 dark:bg-red-500/20 border-red-300 dark:border-red-500/50 text-red-600 dark:text-red-200"
+                    : "bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/50 text-emerald-600 dark:text-emerald-200"
               }`}
               style={{ top: `${cloud.top}%`, left: "-20%" }}
             >
@@ -166,8 +184,15 @@ export function Racing({
             </div>
           </div>
 
-          <div className="h-6 flex items-center justify-center">
-            {meetsMinLength ? (
+          <div className="h-6 flex items-center justify-center gap-2">
+            {latestDuplicate ? (
+              <span className="text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/40">
+                Already claimed:{" "}
+                {latestDuplicate.text
+                  .replace(/\s*\(Already claimed\)$/i, "")
+                  .toUpperCase()}
+              </span>
+            ) : meetsMinLength ? (
               <span className="text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 tabular-nums">
                 {state.mode === "ROYALE"
                   ? `Length bonus: +${potentialLengthBonus}`
@@ -180,6 +205,47 @@ export function Racing({
             )}
           </div>
         </div>
+
+        {/* Live Shared Claimed-Word Feed (Duel Blitz) */}
+        {isBlitz && (
+          <div className="shrink-0 w-full max-w-2xl z-10 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 backdrop-blur px-4 py-3 space-y-2">
+            <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-slate-400">
+              <span>Claimed Words</span>
+              <span className="tabular-nums">{state.claimedWords.length}</span>
+            </div>
+            {state.claimedWords.length === 0 ? (
+              <div className="text-xs font-bold text-slate-400 dark:text-slate-500 text-center py-1">
+                Be the first to claim a word!
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto custom-scrollbar">
+                {[...state.claimedWords].reverse().map((claim, idx) => {
+                  const claimedByMe = claim.role
+                    ? claim.role === state.myRole
+                    : claim.playerKey === state.playerKey;
+                  return (
+                    <span
+                      key={`${claim.word}-${idx}`}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-black tracking-wide ${
+                        claimedByMe
+                          ? "bg-emerald-100 dark:bg-emerald-500/20 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                          : "bg-red-100 dark:bg-red-500/20 border-red-300 dark:border-red-500/40 text-red-700 dark:text-red-300"
+                      }`}
+                    >
+                      <span className="uppercase">{claim.word}</span>
+                      <span className="text-[10px] font-bold opacity-75">
+                        {claimedByMe ? "YOU" : oppName}
+                      </span>
+                      <span className="font-mono text-[10px] tabular-nums">
+                        +{claim.points}
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Recent Royale Finishes */}
         {state.mode === "ROYALE" && recentRoyaleFinishes.length > 0 && (

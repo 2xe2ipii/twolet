@@ -3,8 +3,15 @@ const { randomLetter: defaultRandomLetter, validateMove } = require("./utils");
 
 const MATCH_MODES = Object.freeze({
   DUEL: "Duel",
+  DUEL_BLITZ: "Duel Blitz",
   ROYALE: "Royale",
 });
+
+function isDuelMatch(match) {
+  return (
+    match.mode === MATCH_MODES.DUEL || match.mode === MATCH_MODES.DUEL_BLITZ
+  );
+}
 
 const MATCH_PHASES = Object.freeze({
   COUNTDOWN: "Countdown",
@@ -15,7 +22,11 @@ const MATCH_PHASES = Object.freeze({
 });
 
 function createMatch(mode, settings, players, now) {
-  if (mode !== MATCH_MODES.DUEL && mode !== MATCH_MODES.ROYALE) {
+  if (
+    mode !== MATCH_MODES.DUEL &&
+    mode !== MATCH_MODES.DUEL_BLITZ &&
+    mode !== MATCH_MODES.ROYALE
+  ) {
     throw new Error(`Unknown Match mode: ${mode}`);
   }
 
@@ -43,6 +54,7 @@ function createMatch(mode, settings, players, now) {
       roundWord: null,
     })),
     letterPair: [],
+    claimedWords: [],
     round: mode === MATCH_MODES.ROYALE ? 1 : 0,
     roundFinishes: [],
     roundWinnerKey: null,
@@ -93,15 +105,22 @@ function noOp(match) {
 
 function enterPick(match, now) {
   const endsAt = now + match.settings.pickMs;
+  const isBlitz = match.mode === MATCH_MODES.DUEL_BLITZ;
   const next = {
     ...match,
     phase: MATCH_PHASES.PICK,
     phaseEndsAt: endsAt,
     letterPair: [],
+    round: isBlitz ? match.round + 1 : match.round,
+    claimedWords: isBlitz ? [] : match.claimedWords,
     roundWinnerKey: null,
     roundWinningWord: null,
     roundWinnerPoints: null,
-    players: match.players.map((p) => ({ ...p, pickedLetter: null })),
+    players: match.players.map((p) => ({
+      ...p,
+      pickedLetter: null,
+      ...(isBlitz ? { roundPoints: 0 } : {}),
+    })),
   };
   return {
     match: next,
@@ -110,7 +129,7 @@ function enterPick(match, now) {
         {
           to: "all",
           type: "Pick",
-          payload: { endsAt },
+          payload: isBlitz ? { endsAt, round: next.round } : { endsAt },
         },
       ],
       wakeAt: endsAt,
@@ -120,6 +139,7 @@ function enterPick(match, now) {
 
 function enterRace(match, letterPair, now) {
   const endsAt = now + match.settings.raceMs;
+  const isBlitz = match.mode === MATCH_MODES.DUEL_BLITZ;
   const next = {
     ...match,
     phase: MATCH_PHASES.RACE,
@@ -136,7 +156,14 @@ function enterRace(match, letterPair, now) {
         {
           to: "all",
           type: "Race",
-          payload: { letterPair, endsAt },
+          payload: isBlitz
+            ? {
+                letterPair,
+                endsAt,
+                round: next.round,
+                claimedWords: next.claimedWords,
+              }
+            : { letterPair, endsAt },
         },
       ],
       wakeAt: endsAt,
@@ -510,7 +537,7 @@ function handleLeave(match, action, now) {
     };
   }
 
-  if (match.mode !== MATCH_MODES.DUEL) return noOp(match);
+  if (!isDuelMatch(match)) return noOp(match);
 
   const players = match.players.map((p) =>
     p.key === action.playerKey
@@ -528,9 +555,182 @@ function handleLeave(match, action, now) {
   );
 }
 
+function finishBlitzRound(match, now) {
+  const scores = scoresByKey(match.players);
+  if (match.round >= match.settings.rounds) {
+    const [p1, p2] = match.players;
+    const draw = p1 && p2 ? p1.score === p2.score : false;
+    const winnerKey =
+      draw || !p1 || !p2 ? null : p1.score > p2.score ? p1.key : p2.key;
+    const next = {
+      ...match,
+      phase: MATCH_PHASES.MATCH_OVER,
+      phaseEndsAt: null,
+      paused: false,
+      pausedRemainingMs: null,
+      letterPair: [],
+      roundWinnerKey: null,
+      roundWinningWord: null,
+      roundWinnerPoints: null,
+      winner: winnerKey,
+      winningWord: null,
+      winningPoints: null,
+      draw,
+      players: match.players.map((p) =>
+        p.graceEndsAt != null ? { ...p, graceEndsAt: null } : p
+      ),
+    };
+    return {
+      match: next,
+      effects: {
+        messages: [
+          {
+            to: "all",
+            type: "MatchOver",
+            payload: {
+              winnerKey,
+              winningWord: null,
+              points: null,
+              scores,
+              draw,
+              claimedWords: next.claimedWords,
+              round: next.round,
+            },
+          },
+        ],
+        wakeAt: null,
+      },
+    };
+  }
+
+  const endsAt = now + match.settings.roundResultMs;
+  const next = {
+    ...match,
+    phase: MATCH_PHASES.ROUND_RESULT,
+    phaseEndsAt: endsAt,
+    letterPair: [],
+    roundWinnerKey: null,
+    roundWinningWord: null,
+    roundWinnerPoints: null,
+  };
+  return {
+    match: next,
+    effects: {
+      messages: [
+        {
+          to: "all",
+          type: "RoundResult",
+          payload: {
+            winnerKey: null,
+            word: null,
+            points: null,
+            scores,
+            claimedWords: next.claimedWords,
+            round: next.round,
+            endsAt,
+          },
+        },
+      ],
+      wakeAt: endsAt,
+    },
+  };
+}
+
+function handleBlitzAttempt(match, action) {
+  if (match.paused || match.phase !== MATCH_PHASES.RACE) return noOp(match);
+  if (!match.players.some((p) => p.key === action.playerKey)) {
+    return noOp(match);
+  }
+
+  const [letter1, letter2] = match.letterPair;
+  const { isValid, reason, cleanWord } = validateMove(
+    action.word,
+    letter1,
+    letter2,
+    match.settings.minAnswerLength
+  );
+
+  if (!isValid) {
+    return {
+      match,
+      effects: {
+        messages: [
+          {
+            to: "all",
+            type: "AttemptFailed",
+            payload: { playerKey: action.playerKey, text: action.word, reason },
+          },
+        ],
+        wakeAt: match.phaseEndsAt,
+      },
+    };
+  }
+
+  if (match.claimedWords.some((c) => c.word === cleanWord)) {
+    return {
+      match,
+      effects: {
+        messages: [
+          {
+            to: "all",
+            type: "AttemptFailed",
+            payload: {
+              playerKey: action.playerKey,
+              text: action.word,
+              reason: "Already claimed",
+            },
+          },
+        ],
+        wakeAt: match.phaseEndsAt,
+      },
+    };
+  }
+
+  const minAnswerLength = Math.max(3, match.settings.minAnswerLength || 3);
+  const points = 1 + (cleanWord.length - minAnswerLength);
+  const claimedWords = [
+    ...match.claimedWords,
+    { word: cleanWord, playerKey: action.playerKey, points },
+  ];
+  const players = match.players.map((p) =>
+    p.key === action.playerKey
+      ? {
+          ...p,
+          score: p.score + points,
+          roundPoints: (p.roundPoints || 0) + points,
+        }
+      : p
+  );
+  const next = { ...match, players, claimedWords };
+
+  return {
+    match: next,
+    effects: {
+      messages: [
+        {
+          to: "all",
+          type: "WordClaimed",
+          payload: {
+            playerKey: action.playerKey,
+            word: cleanWord,
+            points,
+            scores: scoresByKey(players),
+            claimedWords,
+            round: next.round,
+          },
+        },
+      ],
+      wakeAt: match.phaseEndsAt,
+    },
+  };
+}
+
 function handleAttempt(match, action, now) {
   if (match.mode === MATCH_MODES.ROYALE) {
     return handleRoyaleAttempt(match, action, now);
+  }
+  if (match.mode === MATCH_MODES.DUEL_BLITZ) {
+    return handleBlitzAttempt(match, action);
   }
   if (match.paused || match.phase !== MATCH_PHASES.RACE) return noOp(match);
   if (!match.players.some((p) => p.key === action.playerKey))
@@ -598,7 +798,7 @@ function handleDrop(match, action, now) {
     return noOp(next);
   }
 
-  if (match.mode !== MATCH_MODES.DUEL) return noOp(match);
+  if (!isDuelMatch(match)) return noOp(match);
   if (!player.connected) return noOp(match);
 
   const graceEndsAt = now + REJOIN_GRACE_MS;
@@ -721,7 +921,7 @@ function handleRejoin(match, action, now) {
     };
   }
 
-  if (match.mode !== MATCH_MODES.DUEL) return noOp(match);
+  if (!isDuelMatch(match)) return noOp(match);
   if (match.phase === MATCH_PHASES.MATCH_OVER) return noOp(match);
   if (player.connected || player.forfeited) return noOp(match);
 
@@ -868,6 +1068,9 @@ function act(match, action, now, deps = {}) {
     if (current.phase === MATCH_PHASES.RACE) {
       if (current.mode === MATCH_MODES.ROYALE) {
         return finishRoyaleRound(current, now);
+      }
+      if (current.mode === MATCH_MODES.DUEL_BLITZ) {
+        return finishBlitzRound(current, now);
       }
       return enterRoundResult(current, null, null, 0, now);
     }

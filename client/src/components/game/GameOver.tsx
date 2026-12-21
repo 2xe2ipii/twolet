@@ -180,36 +180,54 @@ export function GameOver({
     );
   }
 
-  // --- 1V1 Logic (Classic) ---
+  // --- DUEL (SPRINT & BLITZ) MATCH OVER ---
   const isP1 = state.myRole === "p1";
   const myScore = isP1 ? state.scores.p1 : state.scores.p2;
   const oppScore = isP1 ? state.scores.p2 : state.scores.p1;
   const oppName = isP1 ? state.names.p2 : state.names.p1;
   const meReady = isP1 ? state.rematchStatus?.p1 : state.rematchStatus?.p2;
   const oppReady = isP1 ? state.rematchStatus?.p2 : state.rematchStatus?.p1;
-  const iWon = state.matchWinnerRole
-    ? state.matchWinnerRole === state.myRole
-    : myScore > oppScore;
-  const winnerLabel = state.matchWinnerRole
-    ? iWon
-      ? "YOU WIN"
-      : `${oppName} WINS`
-    : null;
+  const isDraw = state.matchDraw && !state.matchForfeit;
+  const iWon =
+    !isDraw &&
+    (state.matchWinnerRole
+      ? state.matchWinnerRole === state.myRole
+      : myScore > oppScore);
+  const winnerLabel = isDraw
+    ? "DRAW"
+    : state.matchWinnerRole
+      ? iWon
+        ? "YOU WIN"
+        : `${oppName} WINS`
+      : null;
 
   return (
     <div className="mt-12 mx-auto max-w-xl px-4 transition-colors">
       <div className="rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 backdrop-blur px-6 py-12 shadow-2xl text-center space-y-8">
         {winnerLabel && (
-          <div className="space-y-1">
+          <div className="space-y-2">
+            {isDraw && (
+              <Scale
+                size={52}
+                className="mx-auto text-slate-500 dark:text-slate-300"
+              />
+            )}
             <div
               className={`text-3xl md:text-4xl font-black tracking-tight ${
-                iWon
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : "text-red-500 dark:text-red-400"
+                isDraw
+                  ? "text-slate-700 dark:text-slate-200"
+                  : iWon
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-red-500 dark:text-red-400"
               }`}
             >
               {winnerLabel}
             </div>
+            {isDraw && (
+              <div className="text-xs font-bold tracking-[0.25em] uppercase text-slate-400 dark:text-slate-500 tabular-nums">
+                Tied at {myScore} {myScore === 1 ? "pt" : "pts"}
+              </div>
+            )}
             {state.matchForfeit && (
               <div className="text-xs font-bold tracking-[0.35em] uppercase text-slate-400 dark:text-slate-500">
                 BY FORFEIT

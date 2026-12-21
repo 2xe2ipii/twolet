@@ -18,15 +18,19 @@ module.exports = (io) => {
     // LOBBY / ROOMS / QUEUE
     // -------------------------
 
-    // Create a unified Host-owned Room (Duel or Royale)
+    // Create a unified Host-owned Room (Duel Sprint, Duel Blitz, or Royale)
     socket.on("create_room", (payload = {}) => {
-      const modeRaw = payload?.mode;
-      const wantsRoyale =
-        modeRaw === MODES.ROYALE ||
-        String(modeRaw || "")
-          .trim()
-          .toUpperCase() === "ROYALE";
-      const mode = wantsRoyale ? MODES.ROYALE : MODES.DUEL;
+      const modeRaw = String(payload?.mode || "")
+        .trim()
+        .toUpperCase();
+      const mode =
+        modeRaw === "ROYALE"
+          ? MODES.ROYALE
+          : modeRaw === "DUEL_BLITZ" ||
+              modeRaw === "DUELBLITZ" ||
+              modeRaw === "BLITZ"
+            ? MODES.DUEL_BLITZ
+            : MODES.DUEL;
 
       RoomManager.createHostRoom(io, socket, {
         mode,

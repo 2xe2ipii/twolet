@@ -92,11 +92,13 @@ export function GameHUD({
     );
   }
 
-  // --- CLASSIC 1v1 HUD ---
+  // --- DUEL (SPRINT & BLITZ) HUD ---
   const isP1 = state.myRole === "p1";
   const myScore = isP1 ? state.scores.p1 : state.scores.p2;
   const oppScore = isP1 ? state.scores.p2 : state.scores.p1;
   const oppName = isP1 ? state.names.p2 : state.names.p1;
+  const isBlitz = state.mode === "DUEL_BLITZ";
+  const maxRounds = state.matchSettings?.rounds ?? state.totalRounds;
 
   return (
     <div className="w-full px-4 pt-4 pb-2 relative z-20 flex justify-between items-center">
@@ -111,7 +113,17 @@ export function GameHUD({
         </div>
       </div>
 
-      {controls}
+      <div className="flex flex-col items-center gap-1.5">
+        {controls}
+        {isBlitz && maxRounds > 0 && (
+          <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-300 tabular-nums">
+            <Clock size={10} />
+            <span>
+              Round {Math.max(1, state.currentRound)} / {maxRounds}
+            </span>
+          </div>
+        )}
+      </div>
 
       <div className="flex-1 flex justify-end">
         <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur rounded-2xl border border-red-500/30 px-4 py-2 md:px-6 md:py-3 shadow-lg shadow-red-500/10 text-right">

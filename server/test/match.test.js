@@ -2201,3 +2201,357 @@ describe("Match (Royale)", () => {
     assert.equal(cLeftWhileGrace.effects.messages[1].to, "all");
   });
 });
+
+const blitzSettings = (overrides) =>
+  buildMatchSettings(MODES.DUEL_BLITZ, overrides);
+
+function startBlitzRace(letter1, letter2, settings = blitzSettings()) {
+  const { match: m0 } = createMatch(
+    MATCH_MODES.DUEL_BLITZ,
+    settings,
+    twoPlayers(),
+    0
+  );
+  const { match: mPick } = act(m0, { type: "Wake" }, settings.countdownMs);
+  const { match: m1 } = act(
+    mPick,
+    { type: "Pick", playerKey: "alice", letter: letter1 },
+    settings.countdownMs + 100
+  );
+  return act(
+    m1,
+    { type: "Pick", playerKey: "bob", letter: letter2 },
+    settings.countdownMs + 200
+  );
+}
+
+describe("Match (Duel Blitz)", () => {
+  it("runs Countdown -> Pick (round 1) -> Race and claims distinct words with length-weighted Points without ending Race early", () => {
+    const settings = blitzSettings();
+    const { match: m0, effects: e0 } = createMatch(
+      MATCH_MODES.DUEL_BLITZ,
+      settings,
+      twoPlayers(),
+      0
+    );
+    assert.equal(m0.phase, MATCH_PHASES.COUNTDOWN);
+    assert.equal(e0.wakeAt, settings.countdownMs);
+
+    const { match: mPick, effects: ePick } = act(
+      m0,
+      { type: "Wake" },
+      settings.countdownMs
+    );
+    assert.equal(mPick.phase, MATCH_PHASES.PICK);
+    assert.equal(mPick.round, 1);
+    assert.deepEqual(mPick.claimedWords, []);
+    assert.deepEqual(ePick.messages, [
+      {
+        to: "all",
+        type: "Pick",
+        payload: { endsAt: settings.countdownMs + settings.pickMs, round: 1 },
+      },
+    ]);
+
+    const { match: m1 } = act(
+      mPick,
+      { type: "Pick", playerKey: "alice", letter: "S" },
+      settings.countdownMs + 100
+    );
+    const { match: mRace, effects: eRace } = act(
+      m1,
+      { type: "Pick", playerKey: "bob", letter: "E" },
+      settings.countdownMs + 200
+    );
+    const raceEndsAt = settings.countdownMs + 200 + settings.raceMs;
+    assert.equal(mRace.phase, MATCH_PHASES.RACE);
+    assert.equal(eRace.wakeAt, raceEndsAt);
+    assert.deepEqual(eRace.messages, [
+      {
+        to: "all",
+        type: "Race",
+        payload: {
+          letterPair: ["S", "E"],
+          endsAt: raceEndsAt,
+          round: 1,
+          claimedWords: [],
+        },
+      },
+    ]);
+
+    // "she" = 3 letters -> 1 + (3 - 3) = 1 pt
+    const c1 = act(
+      mRace,
+      { type: "Attempt", playerKey: "alice", word: "SHE" },
+      settings.countdownMs + 1000
+    );
+    assert.equal(c1.match.phase, MATCH_PHASES.RACE);
+    assert.equal(c1.effects.wakeAt, raceEndsAt);
+    assert.deepEqual(c1.effects.messages, [
+      {
+        to: "all",
+        type: "WordClaimed",
+        payload: {
+          playerKey: "alice",
+          word: "she",
+          points: 1,
+          scores: { alice: 1, bob: 0 },
+          claimedWords: [{ word: "she", playerKey: "alice", points: 1 }],
+          round: 1,
+        },
+      },
+    ]);
+
+    // Duplicate by opponent -> rejected with "Already claimed"
+    const dupOpp = act(
+      c1.match,
+      { type: "Attempt", playerKey: "bob", word: "she" },
+      settings.countdownMs + 1500
+    );
+    assert.equal(dupOpp.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(dupOpp.effects.messages, [
+      {
+        to: "all",
+        type: "AttemptFailed",
+        payload: { playerKey: "bob", text: "she", reason: "Already claimed" },
+      },
+    ]);
+
+    // Duplicate by self -> rejected with "Already claimed"
+    const dupSelf = act(
+      dupOpp.match,
+      { type: "Attempt", playerKey: "alice", word: " SHE " },
+      settings.countdownMs + 1600
+    );
+    assert.deepEqual(dupSelf.effects.messages, [
+      {
+        to: "all",
+        type: "AttemptFailed",
+        payload: {
+          playerKey: "alice",
+          text: " SHE ",
+          reason: "Already claimed",
+        },
+      },
+    ]);
+
+    // "stone" = 5 letters -> 1 + (5 - 3) = 3 pts
+    const c2 = act(
+      dupSelf.match,
+      { type: "Attempt", playerKey: "bob", word: "stone" },
+      settings.countdownMs + 2000
+    );
+    assert.equal(c2.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(c2.effects.messages, [
+      {
+        to: "all",
+        type: "WordClaimed",
+        payload: {
+          playerKey: "bob",
+          word: "stone",
+          points: 3,
+          scores: { alice: 1, bob: 3 },
+          claimedWords: [
+            { word: "she", playerKey: "alice", points: 1 },
+            { word: "stone", playerKey: "bob", points: 3 },
+          ],
+          round: 1,
+        },
+      },
+    ]);
+
+    // Invalid word still rejected with validation reason
+    const invalid = act(
+      c2.match,
+      { type: "Attempt", playerKey: "alice", word: "se" },
+      settings.countdownMs + 2500
+    );
+    assert.deepEqual(invalid.effects.messages, [
+      {
+        to: "all",
+        type: "AttemptFailed",
+        payload: { playerKey: "alice", text: "se", reason: "Min 3 chars" },
+      },
+    ]);
+  });
+
+  it("summarizes Round Result between Rounds, resets shared pool next Pick, and declares winner or Draw after final Round", () => {
+    const settings = blitzSettings({ rounds: 2 });
+    const { match: r1Race, effects: r1Effects } = startBlitzRace(
+      "S",
+      "E",
+      settings
+    );
+
+    const a1 = act(
+      r1Race,
+      { type: "Attempt", playerKey: "alice", word: "stone" },
+      5000
+    ); // +3
+    const r1End = act(a1.match, { type: "Wake" }, r1Effects.wakeAt);
+    assert.equal(r1End.match.phase, MATCH_PHASES.ROUND_RESULT);
+    const resultEndsAt = r1Effects.wakeAt + settings.roundResultMs;
+    assert.equal(r1End.effects.wakeAt, resultEndsAt);
+    assert.deepEqual(r1End.effects.messages, [
+      {
+        to: "all",
+        type: "RoundResult",
+        payload: {
+          winnerKey: null,
+          word: null,
+          points: null,
+          scores: { alice: 3, bob: 0 },
+          claimedWords: [{ word: "stone", playerKey: "alice", points: 3 }],
+          round: 1,
+          endsAt: resultEndsAt,
+        },
+      },
+    ]);
+
+    // Next Pick increments Round and clears claimedWords & roundPoints
+    const r2Pick = act(r1End.match, { type: "Wake" }, resultEndsAt);
+    assert.equal(r2Pick.match.phase, MATCH_PHASES.PICK);
+    assert.equal(r2Pick.match.round, 2);
+    assert.deepEqual(r2Pick.match.claimedWords, []);
+    assert.equal(r2Pick.match.players[0].roundPoints, 0);
+
+    const p1 = act(
+      r2Pick.match,
+      { type: "Pick", playerKey: "alice", letter: "S" },
+      resultEndsAt + 100
+    );
+    const r2Race = act(
+      p1.match,
+      { type: "Pick", playerKey: "bob", letter: "E" },
+      resultEndsAt + 200
+    );
+
+    // Bob can claim "stone" in Round 2 because the pool reset -> ties match 3-3
+    const b1 = act(
+      r2Race.match,
+      { type: "Attempt", playerKey: "bob", word: "stone" },
+      resultEndsAt + 1000
+    );
+    const drawEnd = act(b1.match, { type: "Wake" }, r2Race.effects.wakeAt);
+    assert.equal(drawEnd.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(drawEnd.match.draw, true);
+    assert.equal(drawEnd.effects.wakeAt, null);
+    assert.deepEqual(drawEnd.effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          winnerKey: null,
+          winningWord: null,
+          points: null,
+          scores: { alice: 3, bob: 3 },
+          draw: true,
+          claimedWords: [{ word: "stone", playerKey: "bob", points: 3 }],
+          round: 2,
+        },
+      },
+    ]);
+
+    // Non-tied final Round declares higher Score winner
+    const a2 = act(
+      b1.match,
+      { type: "Attempt", playerKey: "alice", word: "she" },
+      resultEndsAt + 1500
+    ); // alice 4, bob 3
+    const winEnd = act(a2.match, { type: "Wake" }, r2Race.effects.wakeAt);
+    assert.equal(winEnd.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(winEnd.match.draw, false);
+    assert.equal(winEnd.effects.messages[0].payload.winnerKey, "alice");
+    assert.deepEqual(winEnd.effects.messages[0].payload.scores, {
+      alice: 4,
+      bob: 3,
+    });
+  });
+
+  it("shares Duel Drop pause (15s grace), Rejoin resume, grace-expiry Forfeit, and immediate Leave Forfeit", () => {
+    const settings = blitzSettings();
+    const { match: r1Race, effects: r1Effects } = startBlitzRace(
+      "S",
+      "E",
+      settings
+    );
+    const claimed = act(
+      r1Race,
+      { type: "Attempt", playerKey: "alice", word: "stone" },
+      4000
+    );
+
+    const dropAt = 6000;
+    const expectedRemaining = r1Effects.wakeAt - dropAt;
+    const dropped = act(
+      claimed.match,
+      { type: "Drop", playerKey: "bob" },
+      dropAt
+    );
+    assert.equal(dropped.match.paused, true);
+    assert.equal(dropped.match.pausedRemainingMs, expectedRemaining);
+    assert.equal(dropped.effects.wakeAt, dropAt + REJOIN_GRACE_MS);
+    assert.equal(dropped.effects.messages[0].type, "Paused");
+    assert.equal(dropped.effects.messages[0].to, "alice");
+
+    // Rejoin within grace resumes with claimedWords intact
+    const rejoinAt = dropAt + 3000;
+    const resumed = act(
+      dropped.match,
+      { type: "Rejoin", playerKey: "bob" },
+      rejoinAt
+    );
+    assert.equal(resumed.match.paused, false);
+    assert.equal(resumed.effects.wakeAt, rejoinAt + expectedRemaining);
+    assert.deepEqual(resumed.match.claimedWords, [
+      { word: "stone", playerKey: "alice", points: 3 },
+    ]);
+    assert.equal(resumed.effects.messages[0].type, "Resumed");
+
+    // Grace expiry forfeits dropped player (draw: false)
+    const expired = act(
+      dropped.match,
+      { type: "Wake" },
+      dropAt + REJOIN_GRACE_MS
+    );
+    assert.equal(expired.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.deepEqual(expired.effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          winnerKey: "alice",
+          winningWord: null,
+          points: null,
+          scores: { alice: 3, bob: 0 },
+          draw: false,
+          forfeit: true,
+          forfeitedBy: "bob",
+        },
+      },
+    ]);
+
+    // Immediate Leave forfeits leaver (draw: false)
+    const left = act(
+      claimed.match,
+      { type: "Leave", playerKey: "alice" },
+      7000
+    );
+    assert.equal(left.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.deepEqual(left.effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          winnerKey: "bob",
+          winningWord: null,
+          points: null,
+          scores: { alice: 3, bob: 0 },
+          draw: false,
+          forfeit: true,
+          forfeitedBy: "alice",
+        },
+      },
+    ]);
+  });
+});
