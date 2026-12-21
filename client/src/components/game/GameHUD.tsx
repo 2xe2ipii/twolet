@@ -1,9 +1,47 @@
-import { Volume2, VolumeX, Trophy, Clock } from 'lucide-react';
+import { Volume2, VolumeX, Trophy, Clock, LogOut } from 'lucide-react';
 import type { GameState } from '../../types';
 import { socket } from '../../socketClient';
 
-export function GameHUD({ state, onSoundOpen, sfxMuted, musicMuted }: { state: GameState, onSoundOpen: () => void, sfxMuted: boolean, musicMuted: boolean }) {
-  
+export function GameHUD({
+  state,
+  onSoundOpen,
+  onLeaveClick,
+  sfxMuted,
+  musicMuted
+}: {
+  state: GameState;
+  onSoundOpen: () => void;
+  onLeaveClick: () => void;
+  sfxMuted: boolean;
+  musicMuted: boolean;
+}) {
+  const controls = (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onSoundOpen();
+        }}
+        className="p-3 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white transition shadow-sm border border-slate-200 dark:border-slate-700"
+        aria-label="Sound settings"
+      >
+        {sfxMuted && musicMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+      </button>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onLeaveClick();
+        }}
+        className="px-3 py-2 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 transition shadow-sm border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 text-xs font-bold"
+      >
+        <LogOut size={16} />
+        <span>Leave</span>
+      </button>
+    </div>
+  );
+
   // --- ROYALE HUD ---
   if (state.mode === 'ROYALE') {
     const sorted = [...state.royalePlayers].sort((a, b) => b.score - a.score);
@@ -28,10 +66,8 @@ export function GameHUD({ state, onSoundOpen, sfxMuted, musicMuted }: { state: G
             </div>
         </div>
 
-        {/* Center: Sound Toggle */}
-        <button onClick={onSoundOpen} className="p-3 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-white transition shadow-sm border border-slate-200 dark:border-slate-700">
-            {sfxMuted && musicMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-        </button>
+        {/* Center: Controls */}
+        {controls}
 
         {/* Right: Rank Info */}
         <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur rounded-2xl border border-slate-200 dark:border-slate-700 px-4 py-2 md:px-5 md:py-3 shadow-lg flex flex-col items-center min-w-[80px] md:min-w-[100px]">
@@ -65,9 +101,7 @@ export function GameHUD({ state, onSoundOpen, sfxMuted, musicMuted }: { state: G
             </div>
        </div>
 
-       <button onClick={onSoundOpen} className="p-3 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white transition border border-slate-200 dark:border-slate-700">
-          {sfxMuted && musicMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
-       </button>
+       {controls}
 
        <div className="flex-1 flex justify-end">
             <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur rounded-2xl border border-red-500/30 px-4 py-2 md:px-6 md:py-3 shadow-lg shadow-red-500/10 text-right">

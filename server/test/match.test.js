@@ -411,4 +411,183 @@ describe("Match (Duel)", () => {
     assert.equal(afterOver.effects.wakeAt, null);
     assert.deepEqual(afterOver.effects.messages, []);
   });
+
+  it("forfeits the Match and awards the win to the opponent when a player Leaves in Countdown", () => {
+    const settings = duelSettings();
+    const { match: m0 } = createMatch(
+      MATCH_MODES.DUEL,
+      settings,
+      twoPlayers(),
+      1000
+    );
+
+    const { match: over, effects } = act(
+      m0,
+      { type: "Leave", playerKey: "alice" },
+      1500
+    );
+
+    assert.equal(over.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(over.winner, "bob");
+    assert.equal(over.winningWord, null);
+    assert.equal(effects.wakeAt, null);
+    assert.deepEqual(effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          winnerKey: "bob",
+          winningWord: null,
+          scores: { alice: 0, bob: 0 },
+          forfeit: true,
+          forfeitedBy: "alice",
+        },
+      },
+    ]);
+  });
+
+  it("forfeits the Match when a player Leaves in Pick", () => {
+    const settings = duelSettings();
+    const { match: m0 } = createMatch(
+      MATCH_MODES.DUEL,
+      settings,
+      twoPlayers(),
+      0
+    );
+    const { match: mPick } = act(m0, { type: "Wake" }, settings.countdownMs);
+
+    const { match: over, effects } = act(
+      mPick,
+      { type: "Leave", playerKey: "bob" },
+      settings.countdownMs + 500
+    );
+
+    assert.equal(over.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(over.winner, "alice");
+    assert.equal(over.winningWord, null);
+    assert.equal(effects.wakeAt, null);
+    assert.deepEqual(effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          winnerKey: "alice",
+          winningWord: null,
+          scores: { alice: 0, bob: 0 },
+          forfeit: true,
+          forfeitedBy: "bob",
+        },
+      },
+    ]);
+  });
+
+  it("forfeits the Match when a player Leaves in Race, even if ahead on Score", () => {
+    const { match: r1Race } = startDuelRace("S", "E");
+    const { match: r1Result, effects: r1Effects } = act(
+      r1Race,
+      { type: "Attempt", playerKey: "alice", word: "scale" },
+      5000
+    );
+    const { match: r2Pick } = act(r1Result, { type: "Wake" }, r1Effects.wakeAt);
+    const { match: r2Picked } = act(
+      r2Pick,
+      { type: "Pick", playerKey: "alice", letter: "S" },
+      r1Effects.wakeAt + 100
+    );
+    const { match: r2Race } = act(
+      r2Picked,
+      { type: "Pick", playerKey: "bob", letter: "E" },
+      r1Effects.wakeAt + 200
+    );
+
+    // Alice is ahead 1-0, but Leaves -> Bob wins by Forfeit
+    const { match: over, effects } = act(
+      r2Race,
+      { type: "Leave", playerKey: "alice" },
+      r1Effects.wakeAt + 500
+    );
+
+    assert.equal(over.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(over.winner, "bob");
+    assert.equal(over.winningWord, null);
+    assert.equal(effects.wakeAt, null);
+    assert.deepEqual(effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          winnerKey: "bob",
+          winningWord: null,
+          scores: { alice: 1, bob: 0 },
+          forfeit: true,
+          forfeitedBy: "alice",
+        },
+      },
+    ]);
+  });
+
+  it("forfeits the Match when a player Leaves in Round Result", () => {
+    const { match: mRace } = startDuelRace("S", "E");
+    const { match: mResult } = act(
+      mRace,
+      { type: "Attempt", playerKey: "alice", word: "scale" },
+      5000
+    );
+
+    const { match: over, effects } = act(
+      mResult,
+      { type: "Leave", playerKey: "bob" },
+      5500
+    );
+
+    assert.equal(over.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(over.winner, "alice");
+    assert.equal(over.winningWord, null);
+    assert.equal(effects.wakeAt, null);
+    assert.deepEqual(effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          winnerKey: "alice",
+          winningWord: null,
+          scores: { alice: 1, bob: 0 },
+          forfeit: true,
+          forfeitedBy: "bob",
+        },
+      },
+    ]);
+  });
+
+  it("ignores unknown players on Leave and ignores all actions after Match Over", () => {
+    const { match: mRace, effects: raceEffects } = startDuelRace("S", "E");
+
+    const unknown = act(
+      mRace,
+      { type: "Leave", playerKey: "stranger" },
+      5000
+    );
+    assert.equal(unknown.match.phase, MATCH_PHASES.RACE);
+    assert.equal(unknown.effects.wakeAt, raceEffects.wakeAt);
+    assert.deepEqual(unknown.effects.messages, []);
+
+    const { match: over } = act(
+      unknown.match,
+      { type: "Leave", playerKey: "alice" },
+      5100
+    );
+
+    for (const action of [
+      { type: "Wake" },
+      { type: "Pick", playerKey: "bob", letter: "A" },
+      { type: "Attempt", playerKey: "bob", word: "scale" },
+      { type: "Leave", playerKey: "bob" },
+    ]) {
+      const res = act(over, action, 99999);
+      assert.equal(res.match.phase, MATCH_PHASES.MATCH_OVER);
+      assert.equal(res.match.winner, "bob");
+      assert.equal(res.effects.wakeAt, null);
+      assert.deepEqual(res.effects.messages, []);
+    }
+  });
 });
