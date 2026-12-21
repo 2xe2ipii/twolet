@@ -50,16 +50,26 @@ export default function App() {
     acceptMatch,
     declineMatch,
     leaveRoom,
+    leaveMatch,
   } = useGameSocket(playerName, playSfx, addToast);
 
   const [showSound, setShowSound] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [globalInput, setGlobalInput] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const inActiveMatch =
+    state.phase === 'PRE' ||
+    state.phase === 'PICKING' ||
+    state.phase === 'RACING' ||
+    state.phase === 'ROUND_RESULT';
+  const isLeaveConfirmOpen = showLeaveConfirm && inActiveMatch;
 
   // Focus management
   useEffect(() => {
     const activePhases = ['PRE', 'PICKING', 'RACING'] as const;
-    const needsKeyboard = activePhases.includes(state.phase as any);
+    const needsKeyboard =
+      activePhases.includes(state.phase as any) && !isLeaveConfirmOpen;
 
     if (needsKeyboard) {
       setGlobalInput('');
@@ -76,7 +86,7 @@ export default function App() {
     } else {
       inputRef.current?.blur();
     }
-  }, [state.phase]);
+  }, [state.phase, isLeaveConfirmOpen]);
 
   const wrap = (fn: () => void) => {
     armAudio();
@@ -110,9 +120,23 @@ export default function App() {
   };
 
   const ensureFocus = () => {
+    if (isLeaveConfirmOpen) return;
     if (['PRE', 'PICKING', 'RACING'].includes(state.phase)) {
       inputRef.current?.focus();
     }
+  };
+
+  const handleHudLeaveClick = () => {
+    if (inActiveMatch) {
+      setShowLeaveConfirm(true);
+    } else {
+      leaveRoom();
+    }
+  };
+
+  const handleConfirmLeave = () => {
+    setShowLeaveConfirm(false);
+    leaveMatch();
   };
 
   const requireName = () => {
@@ -153,7 +177,7 @@ export default function App() {
           // --- FIX: Force Focus on Blur during game ---
           onBlur={() => {
              const activePhases = ['PRE', 'PICKING', 'RACING'];
-             if (activePhases.includes(state.phase)) {
+             if (activePhases.includes(state.phase) && !isLeaveConfirmOpen) {
                 setTimeout(() => inputRef.current?.focus(), 0);
              }
           }}
@@ -163,11 +187,43 @@ export default function App() {
 
       {showSound && <SoundPanel onClose={() => setShowSound(false)} {...audioProps} />}
 
+      {isLeaveConfirmOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[200] bg-black/50 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-5 text-center">
+            <p className="text-base font-bold text-slate-900 dark:text-white">
+              Leave the Match? You&apos;ll forfeit
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => wrap(() => setShowLeaveConfirm(false))}
+                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => wrap(handleConfirmLeave)}
+                className="flex-1 py-2.5 rounded-xl bg-red-600 text-white font-bold text-sm hover:bg-red-700 transition"
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {state.phase !== 'LOBBY' && (
-        <div className="shrink-0 z-40 w-full bg-white/80 dark:bg-slate-950/80 backdrop-blur-md border-b border-slate-200 dark:border-white/5 transition-colors">
+        <div className="shrink-0 z-[110] w-full bg-white/80 dark:bg-slate-950/80 backdrop-blur-md border-b border-slate-200 dark:border-white/5 transition-colors">
           <GameHUD
             state={state}
             onSoundOpen={() => wrap(() => setShowSound(true))}
+            onLeaveClick={() => wrap(handleHudLeaveClick)}
             sfxMuted={audioProps.sfxMuted}
             musicMuted={audioProps.musicMuted}
           />
@@ -209,7 +265,11 @@ export default function App() {
 
         {state.phase === 'GAME_OVER' && (
           <div className="h-full overflow-y-auto w-full pt-10">
-            <GameOver state={state} onRematch={() => wrap(requestRematch)} />
+            <GameOver
+              state={state}
+              onRematch={() => wrap(requestRematch)}
+              onLeaveRoom={() => wrap(leaveRoom)}
+            />
           </div>
         )}
       </div>

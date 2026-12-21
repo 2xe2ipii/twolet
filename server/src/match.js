@@ -212,7 +212,7 @@ function enterRoundResult(match, winnerKey, word, now) {
   };
 }
 
-function enterMatchOver(match, winnerKey, winningWord) {
+function enterMatchOver(match, winnerKey, winningWord, forfeitBy = null) {
   const next = {
     ...match,
     phase: MATCH_PHASES.MATCH_OVER,
@@ -221,6 +221,15 @@ function enterMatchOver(match, winnerKey, winningWord) {
     winner: winnerKey,
     winningWord,
   };
+  const payload = {
+    winnerKey,
+    winningWord,
+    scores: scoresByKey(next.players),
+  };
+  if (forfeitBy !== null) {
+    payload.forfeit = true;
+    payload.forfeitedBy = forfeitBy;
+  }
   return {
     match: next,
     effects: {
@@ -228,11 +237,7 @@ function enterMatchOver(match, winnerKey, winningWord) {
         {
           to: "all",
           type: "MatchOver",
-          payload: {
-            winnerKey,
-            winningWord,
-            scores: scoresByKey(next.players),
-          },
+          payload,
         },
       ],
       wakeAt: null,
@@ -386,6 +391,29 @@ function handleRoyaleAttempt(match, action, now) {
   };
 }
 
+function handleLeave(match, action) {
+  if (match.mode !== MATCH_MODES.DUEL) return noOp(match);
+  if (match.phase === MATCH_PHASES.MATCH_OVER) return noOp(match);
+  if (!match.players.some((p) => p.key === action.playerKey)) {
+    return noOp(match);
+  }
+
+  const players = match.players.map((p) =>
+    p.key === action.playerKey
+      ? { ...p, connected: false, forfeited: true, graceEndsAt: null }
+      : p
+  );
+  const opponent = players.find((p) => p.key !== action.playerKey);
+  const winnerKey = opponent ? opponent.key : null;
+
+  return enterMatchOver(
+    { ...match, players },
+    winnerKey,
+    null,
+    action.playerKey
+  );
+}
+
 function handleAttempt(match, action, now) {
   if (match.mode === MATCH_MODES.ROYALE) {
     return handleRoyaleAttempt(match, action, now);
@@ -505,7 +533,17 @@ function handleRejoin(match, action) {
 function act(match, action, now, deps = {}) {
   if (!action) return noOp(match);
 
+  if (action.type === "Rejoin") {
+    return handleRejoin(match, action);
+  }
+
+  if (match.phase === MATCH_PHASES.MATCH_OVER) return noOp(match);
+
   const randomLetter = deps.randomLetter || defaultRandomLetter;
+
+  if (action.type === "Leave") {
+    return handleLeave(match, action);
+  }
 
   if (action.type === "Pick") {
     return handlePick(match, action, now);
@@ -517,10 +555,6 @@ function act(match, action, now, deps = {}) {
 
   if (action.type === "Drop") {
     return handleDrop(match, action);
-  }
-
-  if (action.type === "Rejoin") {
-    return handleRejoin(match, action);
   }
 
   if (action.type === "SetName") {

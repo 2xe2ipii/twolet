@@ -101,5 +101,7 @@ export interface GameState {
   lockedLetter: string | null;
   battleLog: LogEntry[];
   matchWord: string;
+  matchWinnerRole: 'p1' | 'p2' | null;
+  matchForfeit: boolean;
   roundResult: RoundResultData | null;
 }

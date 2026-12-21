@@ -37,6 +37,8 @@ export function useGameSocket(
     opponentTyping: false,
     roundResult: null,
     matchWord: '',
+    matchWinnerRole: null,
+    matchForfeit: false,
     rematchStatus: null,
     pendingMatch: null,
     matchSettings: null,
@@ -61,13 +63,13 @@ export function useGameSocket(
   const opponentTypingTimeout = useRef<number | null>(null);
 
   const updateState = (updates: Partial<GameState>) => {
+    stateRef.current = { ...stateRef.current, ...updates };
     setState((prev) => ({ ...prev, ...updates }));
   };
 
   const clearSession = () => {
     localStorage.removeItem('wr_session');
-    setState((prev) => ({
-      ...prev,
+    const reset: Partial<GameState> = {
       roomCode: '',
       playerKey: '',
       myRole: null,
@@ -83,6 +85,8 @@ export function useGameSocket(
       lockedLetter: null,
       battleLog: [],
       matchWord: '',
+      matchWinnerRole: null,
+      matchForfeit: false,
       roundResult: null,
       rematchStatus: null,
       pendingMatch: null,
@@ -93,7 +97,9 @@ export function useGameSocket(
       royalePlayers: [],
       currentRound: 0,
       totalRounds: 0
-    }));
+    };
+    stateRef.current = { ...stateRef.current, ...reset };
+    setState((prev) => ({ ...prev, ...reset }));
   };
 
   // -------------------------
@@ -128,6 +134,26 @@ export function useGameSocket(
         socket.emit('leave_room', { roomCode });
     }
     clearSession();
+  };
+
+  const leaveMatch = () => {
+    const { roomCode, mode, phase } = stateRef.current;
+    if (!roomCode) return;
+
+    const inActiveDuel =
+      mode === '1v1' &&
+      (phase === 'PRE' ||
+        phase === 'PICKING' ||
+        phase === 'RACING' ||
+        phase === 'ROUND_RESULT');
+
+    if (inActiveDuel) {
+      localStorage.removeItem('wr_session');
+      socket.emit('leave_room', { roomCode });
+      return;
+    }
+
+    leaveRoom();
   };
 
   const joinQueue = () => socket.emit('join_queue');
@@ -216,8 +242,16 @@ export function useGameSocket(
     socket.on('rejoined_room', onJoin);
     socket.on('rejoin_failed', clearSession);
 
-    socket.on('names_update', (names: Names) => updateState({ names }));
-    socket.on('ready_status', (rs: ReadyStatus) => updateState({ readyStatus: rs }));
+    const isInRoom = () => Boolean(stateRef.current.roomCode);
+
+    socket.on('names_update', (names: Names) => {
+      if (!isInRoom()) return;
+      updateState({ names });
+    });
+    socket.on('ready_status', (rs: ReadyStatus) => {
+      if (!isInRoom()) return;
+      updateState({ readyStatus: rs });
+    });
 
     socket.on('match_found', ({ matchId, expiresAt, windowMs }: PendingMatch) => {
       playSfx('point');
@@ -230,6 +264,7 @@ export function useGameSocket(
     });
 
     socket.on('sync_state', (s: any) => {
+      if (!isInRoom()) return;
       updateState({
         phase: s.phase,
         matchSettings:
@@ -240,7 +275,9 @@ export function useGameSocket(
               : stateRef.current.matchSettings,
         names: s.names,
         scores: s.scores,
-        matchWord: s.winningWord,
+        matchWord: s.winningWord || '',
+        matchWinnerRole: s.winnerRole ?? null,
+        matchForfeit: Boolean(s.forfeit),
         readyStatus: s.ready || { p1: false, p2: false },
         preEndsAt: s.preEndsAt,
         pickEndsAt: s.pickEndsAt,
@@ -252,6 +289,7 @@ export function useGameSocket(
     });
 
     socket.on('pre_game', ({ endsAt, settings }: any) => {
+      if (!isInRoom()) return;
       updateState({
         phase: 'PRE',
         matchSettings: settings ?? stateRef.current.matchSettings,
@@ -263,6 +301,8 @@ export function useGameSocket(
         rematchStatus: null,
         roundResult: null,
         matchWord: '',
+        matchWinnerRole: null,
+        matchForfeit: false,
         activeLetters: [],
         lockedLetter: null,
         battleLog: []
@@ -271,6 +311,7 @@ export function useGameSocket(
     });
 
     socket.on('pick_start', ({ endsAt }: any) => {
+      if (!isInRoom()) return;
       updateState({
         phase: 'PICKING',
         pickEndsAt: endsAt,
@@ -285,6 +326,7 @@ export function useGameSocket(
     });
 
     socket.on('round_start', ({ letters, endsAt, round }: any) => {
+      if (!isInRoom()) return;
       const isRoyale = stateRef.current.mode === 'ROYALE' || typeof round === 'number';
 
       updateState({
@@ -301,6 +343,7 @@ export function useGameSocket(
     });
 
     socket.on('round_result', (payload: any) => {
+      if (!isInRoom()) return;
       const endsAt = payload?.endsAt;
 
       // Royale Result
@@ -334,18 +377,24 @@ export function useGameSocket(
     });
 
     socket.on('match_over', (payload: any) => {
+      if (!isInRoom()) return;
       // Royale Match Over
       if (payload && Array.isArray(payload.leaderboard)) {
         updateState({
           mode: 'ROYALE',
-          phase: 'GAME_OVER'
+          phase: 'GAME_OVER',
+          preEndsAt: null,
+          pickEndsAt: null,
+          roundEndsAt: null,
+          resultEndsAt: null,
+          roundResult: null
         });
         playSfx('lose');
         return;
       }
 
       // 1v1 Match Over
-      const { winnerRole, winningWord, scores } = payload || {};
+      const { winnerRole, winningWord, scores, forfeit } = payload || {};
       const won = winnerRole === stateRef.current.myRole;
       playSfx(won ? 'win' : 'lose');
       if (won) confetti({ particleCount: 180, spread: 75, origin: { y: 0.7 } });
@@ -353,7 +402,14 @@ export function useGameSocket(
       updateState({
         phase: 'GAME_OVER',
         scores,
-        matchWord: winningWord,
+        matchWord: winningWord || '',
+        matchWinnerRole: winnerRole ?? null,
+        matchForfeit: Boolean(forfeit),
+        preEndsAt: null,
+        pickEndsAt: null,
+        roundEndsAt: null,
+        resultEndsAt: null,
+        roundResult: null,
         matchWins: {
           me: stateRef.current.matchWins.me + (won ? 1 : 0),
           opp: stateRef.current.matchWins.opp + (won ? 0 : 1)
@@ -362,6 +418,7 @@ export function useGameSocket(
     });
 
     socket.on('attempt_failed', ({ playerId, text, reason }: any) => {
+      if (!isInRoom()) return;
       const by = playerId === socket.id ? 'me' : 'opp';
       const entry: LogEntry = {
         id: Date.now() + Math.random(),
@@ -373,6 +430,7 @@ export function useGameSocket(
     });
 
     socket.on('opponent_typing', ({ typing }: { typing: boolean }) => {
+      if (!isInRoom()) return;
       updateState({ opponentTyping: typing });
       if (opponentTypingTimeout.current) clearTimeout(opponentTypingTimeout.current);
       if (typing) {
@@ -383,15 +441,21 @@ export function useGameSocket(
       }
     });
 
-    socket.on('rematch_status', (rematchStatus: RematchStatus) => updateState({ rematchStatus }));
+    socket.on('rematch_status', (rematchStatus: RematchStatus) => {
+      if (!isInRoom()) return;
+      updateState({ rematchStatus });
+    });
 
     socket.on('rematch_started', ({ scores }: { scores: Scores }) => {
+      if (!isInRoom()) return;
       updateState({
         phase: 'LOBBY',
         matchSettings: null,
         scores,
         rematchStatus: null,
         matchWord: '',
+        matchWinnerRole: null,
+        matchForfeit: false,
         roundResult: null,
         activeLetters: [],
         lockedLetter: null,
@@ -399,8 +463,12 @@ export function useGameSocket(
       });
     });
 
-    socket.on('opponent_joined', () => toast('Opponent Joined'));
+    socket.on('opponent_joined', () => {
+      if (!isInRoom()) return;
+      toast('Opponent Joined');
+    });
     socket.on('opponent_left', () => {
+      if (!isInRoom()) return;
       toast('Opponent Left');
       clearSession();
     });
@@ -409,6 +477,7 @@ export function useGameSocket(
 
     // Royale Updates
     socket.on('royale_state_update', (data: any) => {
+      if (!isInRoom()) return;
       const nextPhase = data.phase ?? stateRef.current.phase;
       updateState({
         mode: 'ROYALE',
@@ -435,6 +504,7 @@ export function useGameSocket(
     });
 
     socket.on('royale_submission', (data: any) => {
+      if (!isInRoom()) return;
       const player = stateRef.current.royalePlayers?.find((p: any) => p.id === data.playerId);
       const name = player ? player.name : 'Unknown';
       const entry: LogEntry = {
@@ -463,6 +533,7 @@ export function useGameSocket(
     joinRoyale,
     startRoyale, // <--- This now accepts an argument
     leaveRoom,
+    leaveMatch,
     joinQueue,
     leaveQueue,
     acceptMatch,
