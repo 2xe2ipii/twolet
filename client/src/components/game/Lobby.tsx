@@ -1,6 +1,6 @@
 import { Copy, Users, LogOut, Swords, Crown, Play, Plus } from "lucide-react";
 import { useState, useEffect } from "react";
-import type { GameState } from "../../types";
+import type { GameMode, GameState, MatchSettings } from "../../types";
 import { socket } from "../../socketClient";
 
 interface Props {
@@ -17,6 +17,11 @@ interface Props {
   onCopy: () => void;
   onAccept: () => void;
   onDecline: () => void;
+  onUpdateRoomSettings: (updates: {
+    mode?: GameMode;
+    settings?: Partial<MatchSettings>;
+  }) => void;
+  onStartMatch: () => void;
   onStartRoyale: (rounds: number) => void;
   onLeaveRoom: () => void;
 }
@@ -35,15 +40,12 @@ export function Lobby({
   onCopy,
   onAccept,
   onDecline,
-  onStartRoyale,
+  onUpdateRoomSettings,
+  onStartMatch,
   onLeaveRoom,
 }: Props) {
   const [tab, setTab] = useState<"1V1" | "ROYALE">("1V1");
   const [inputCode, setInputCode] = useState("");
-  const [roundsOverride, setRoundsOverride] = useState<{
-    roomCode: string;
-    rounds: number;
-  } | null>(null);
   const [queueStarted, setQueueStarted] = useState(false);
   const [queueTime, setQueueTime] = useState(0);
   const [offerNow, setOfferNow] = useState(() => Date.now());
@@ -55,12 +57,6 @@ export function Lobby({
     state.pendingMatch && acceptedMatchId === state.pendingMatch.matchId
   );
   const isQueuing = queueStarted && !state.pendingMatch && !state.roomCode;
-  const roundsConfig =
-    roundsOverride && roundsOverride.roomCode === state.roomCode
-      ? roundsOverride.rounds
-      : state.mode === "ROYALE" && state.roomCode && state.totalRounds > 0
-        ? state.totalRounds
-        : 10;
 
   useEffect(() => {
     const onCount = (c: number) => setOnlineCount(c);
@@ -195,26 +191,92 @@ export function Lobby({
     );
   }
 
-  // --- ROOM LOBBY (Royale - Purple) ---
-  if (state.roomCode && state.mode === "ROYALE") {
-    const me = state.royalePlayers.find((p) => p.id === socket.id);
-    const isHost = me?.isHost;
+  // --- UNIFIED ROOM LOBBY ---
+  if (state.roomCode) {
+    const players = state.roomPlayers;
+    const connectedPlayers = players.filter((p) => p.connected);
+    const isRoyale = state.mode === "ROYALE";
+    const isHost =
+      Boolean(state.hostKey && state.hostKey === state.playerKey) ||
+      Boolean(state.hostId && state.hostId === socket.id);
+    const settings = state.matchSettings;
+    const duelDisabled = connectedPlayers.length >= 3;
+    const minPlayers = settings?.minPlayers ?? 2;
+    const maxPlayers = settings?.maxPlayers ?? (isRoyale ? 10 : 2);
+    const canStart =
+      connectedPlayers.length >= minPlayers &&
+      connectedPlayers.length <= maxPlayers;
+    const me = players.find(
+      (p) => p.key === state.playerKey || p.id === socket.id
+    );
+    const meReady = Boolean(me?.ready);
+
+    const updateNumericSetting = (key: keyof MatchSettings, value: number) => {
+      if (!Number.isFinite(value)) return;
+      onUpdateRoomSettings({ settings: { [key]: value } });
+    };
+
+    const accentText = isRoyale
+      ? "text-purple-600 dark:text-purple-400"
+      : "text-emerald-600 dark:text-emerald-400";
+    const accentBadge = isRoyale
+      ? "bg-purple-100 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400"
+      : "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400";
+    const accentBtn = isRoyale
+      ? "bg-purple-600 hover:bg-purple-500 text-white shadow-purple-500/30 dark:shadow-purple-900/40"
+      : "bg-emerald-500 hover:bg-emerald-400 text-white shadow-emerald-500/20 dark:shadow-emerald-900/30";
+    const accentRange = isRoyale ? "accent-purple-500" : "accent-emerald-500";
+
+    const renderSettingRow = (
+      label: string,
+      value: number,
+      min: number,
+      max: number,
+      step: number,
+      unit: string,
+      onChange: (nextVal: number) => void
+    ) => (
+      <div className="space-y-1">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            {label}
+          </span>
+          <span className={`font-mono font-black tabular-nums ${accentText}`}>
+            {value}
+            {unit}
+          </span>
+        </div>
+        {isHost ? (
+          <input
+            type="range"
+            aria-label={label}
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(e) => onChange(Number(e.target.value))}
+            className={`w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer ${accentRange}`}
+          />
+        ) : null}
+      </div>
+    );
 
     return (
-      <div className="h-full flex items-start justify-center p-4 pt-20 md:pt-32">
-        <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 backdrop-blur px-6 py-8 shadow-2xl space-y-6 flex flex-col max-h-[80vh] transition-colors">
+      <div className="h-full flex items-start justify-center p-4 pt-14 md:pt-20">
+        <div className="w-full max-w-2xl rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 backdrop-blur px-6 py-7 shadow-2xl space-y-5 flex flex-col max-h-[85vh] transition-colors">
+          {/* Header */}
           <div className="shrink-0 flex items-center justify-between border-b border-slate-200 dark:border-white/5 pb-4">
             <div className="flex items-center gap-3">
-              <div className="p-3 bg-purple-100 dark:bg-purple-900/30 rounded-xl text-purple-600 dark:text-purple-400">
-                <Crown size={24} />
+              <div className={`p-3 rounded-xl ${accentBadge}`}>
+                {isRoyale ? <Crown size={24} /> : <Swords size={24} />}
               </div>
               <div>
                 <div className="text-[10px] font-black tracking-widest uppercase text-slate-500">
-                  ROYALE LOBBY
+                  {isRoyale ? "ROYALE ROOM" : "DUEL SPRINT ROOM"}
                 </div>
                 <div className="text-2xl font-black text-slate-900 dark:text-white">
                   CODE:{" "}
-                  <span className="text-purple-600 dark:text-purple-400 font-mono tracking-wider">
+                  <span className={`font-mono tracking-wider ${accentText}`}>
                     {state.roomCode}
                   </span>
                 </div>
@@ -222,13 +284,17 @@ export function Lobby({
             </div>
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={onCopy}
-                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                aria-label="Copy room code"
+                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-900 dark:hover:text-white transition"
               >
                 <Copy size={20} />
               </button>
               <button
+                type="button"
                 onClick={onLeaveRoom}
+                aria-label="Leave room"
                 className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-400 hover:bg-red-500/10 hover:text-red-500 dark:hover:text-red-400 transition"
               >
                 <LogOut size={20} />
@@ -236,79 +302,232 @@ export function Lobby({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto space-y-2 pr-2 custom-scrollbar">
-            {state.royalePlayers.map((p) => (
-              <div
-                key={p.id}
-                className="flex items-center justify-between p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/50"
-              >
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black ${
-                      p.isHost
-                        ? "bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400"
-                        : "bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300"
-                    }`}
-                  >
-                    {p.isHost ? (
-                      <Crown size={14} />
-                    ) : (
-                      p.name.charAt(0).toUpperCase()
-                    )}
-                  </div>
-                  <span
-                    className={`font-bold ${p.id === socket.id ? "text-purple-600 dark:text-purple-400" : "text-slate-700 dark:text-slate-300"}`}
-                  >
-                    {p.name} {p.id === socket.id && "(YOU)"}
+          <div className="flex-1 overflow-y-auto space-y-5 pr-1 custom-scrollbar">
+            {/* Mode Selector */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                  Mode
+                </span>
+                {duelDisabled && (
+                  <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                    Max 2 players for Duel
                   </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 bg-slate-100 dark:bg-slate-800/60 p-1 rounded-xl gap-1">
+                <button
+                  type="button"
+                  disabled={!isHost || duelDisabled}
+                  onClick={() => onUpdateRoomSettings({ mode: "1v1" })}
+                  className={`py-2.5 rounded-lg flex items-center justify-center gap-2 text-xs font-black tracking-wide transition ${
+                    !isRoyale
+                      ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow"
+                      : "text-slate-400"
+                  } ${
+                    isHost && !duelDisabled
+                      ? "hover:text-emerald-500 cursor-pointer"
+                      : "opacity-60 cursor-not-allowed"
+                  }`}
+                >
+                  <Swords size={15} /> Duel Sprint
+                </button>
+                <button
+                  type="button"
+                  disabled={!isHost}
+                  onClick={() => onUpdateRoomSettings({ mode: "ROYALE" })}
+                  className={`py-2.5 rounded-lg flex items-center justify-center gap-2 text-xs font-black tracking-wide transition ${
+                    isRoyale
+                      ? "bg-white dark:bg-slate-700 text-purple-600 dark:text-purple-400 shadow"
+                      : "text-slate-400"
+                  } ${
+                    isHost
+                      ? "hover:text-purple-500 cursor-pointer"
+                      : "opacity-80 cursor-default"
+                  }`}
+                >
+                  <Crown size={15} /> Royale
+                </button>
+              </div>
+            </div>
+
+            {/* Players */}
+            <div className="space-y-2">
+              <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                Players ({connectedPlayers.length}/{maxPlayers})
+              </div>
+              <div className="space-y-2">
+                {players.map((p) => {
+                  const isMe = p.key === state.playerKey || p.id === socket.id;
+                  const playerIsHost =
+                    p.isHost ||
+                    Boolean(state.hostKey && p.key === state.hostKey);
+                  return (
+                    <div
+                      key={p.key || p.id || p.name}
+                      className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/50"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div
+                          className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black ${
+                            playerIsHost
+                              ? "bg-amber-100 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400"
+                              : "bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300"
+                          }`}
+                        >
+                          {playerIsHost ? (
+                            <Crown size={14} />
+                          ) : (
+                            p.name.charAt(0).toUpperCase()
+                          )}
+                        </div>
+                        <span
+                          className={`font-bold ${isMe ? accentText : "text-slate-700 dark:text-slate-300"}`}
+                        >
+                          {p.name} {isMe && "(YOU)"}
+                        </span>
+                        {playerIsHost && (
+                          <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                            Host
+                          </span>
+                        )}
+                      </div>
+                      {!isRoyale && (
+                        <span
+                          className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full ${
+                            p.ready
+                              ? "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                              : "bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400"
+                          }`}
+                        >
+                          {p.ready ? "Ready" : "Not Ready"}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Match Settings */}
+            {settings && (
+              <div className="bg-slate-50 dark:bg-slate-800/30 rounded-2xl p-4 border border-slate-200 dark:border-slate-700/50 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                    Match Settings
+                  </span>
+                  {!isHost && (
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Host controls
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {settings.scoreToWin !== null &&
+                    renderSettingRow(
+                      "Score to Win",
+                      settings.scoreToWin,
+                      1,
+                      100,
+                      1,
+                      " pts",
+                      (v) => updateNumericSetting("scoreToWin", v)
+                    )}
+                  {settings.rounds !== null &&
+                    renderSettingRow(
+                      "Rounds",
+                      settings.rounds,
+                      1,
+                      30,
+                      1,
+                      "",
+                      (v) => updateNumericSetting("rounds", v)
+                    )}
+                  {renderSettingRow(
+                    "Min Answer Length",
+                    settings.minAnswerLength,
+                    3,
+                    10,
+                    1,
+                    " letters",
+                    (v) => updateNumericSetting("minAnswerLength", v)
+                  )}
+                  {renderSettingRow(
+                    "Countdown",
+                    Math.round(settings.countdownMs / 1000),
+                    1,
+                    10,
+                    1,
+                    "s",
+                    (v) => updateNumericSetting("countdownMs", v * 1000)
+                  )}
+                  {settings.pickMs !== null &&
+                    renderSettingRow(
+                      "Pick",
+                      Math.round(settings.pickMs / 1000),
+                      2,
+                      30,
+                      1,
+                      "s",
+                      (v) => updateNumericSetting("pickMs", v * 1000)
+                    )}
+                  {renderSettingRow(
+                    "Race",
+                    Math.round(settings.raceMs / 1000),
+                    5,
+                    120,
+                    5,
+                    "s",
+                    (v) => updateNumericSetting("raceMs", v * 1000)
+                  )}
+                  {renderSettingRow(
+                    "Round Result",
+                    Math.round(settings.roundResultMs / 1000),
+                    1,
+                    15,
+                    1,
+                    "s",
+                    (v) => updateNumericSetting("roundResultMs", v * 1000)
+                  )}
                 </div>
               </div>
-            ))}
+            )}
           </div>
 
-          <div className="shrink-0 pt-4 border-t border-slate-200 dark:border-white/5 space-y-4">
-            {isHost && (
-              <div className="bg-slate-50 dark:bg-slate-800/30 rounded-xl p-4 border border-slate-200 dark:border-slate-700/50">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-slate-400 font-bold text-xs uppercase tracking-widest">
-                    Max Rounds
-                  </span>
-                  <span className="font-mono text-purple-600 dark:text-purple-400 font-black text-lg">
-                    {roundsConfig}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={5}
-                  max={30}
-                  step={5}
-                  value={roundsConfig}
-                  onChange={(e) =>
-                    setRoundsOverride({
-                      roomCode: state.roomCode,
-                      rounds: parseInt(e.target.value),
-                    })
-                  }
-                  className="w-full accent-purple-500 h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer"
-                />
-              </div>
+          {/* Footer actions */}
+          <div className="shrink-0 pt-4 border-t border-slate-200 dark:border-white/5 space-y-3">
+            {!isRoyale && (
+              <button
+                type="button"
+                onClick={onReady}
+                disabled={meReady}
+                className={`w-full py-2.5 rounded-xl font-black text-sm transition ${
+                  meReady
+                    ? "bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-default"
+                    : "bg-slate-100 dark:bg-slate-800 border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
+                }`}
+              >
+                {meReady ? "READY" : "MARK READY"}
+              </button>
             )}
 
             {isHost ? (
               <button
-                onClick={() => onStartRoyale(roundsConfig)}
-                disabled={state.royalePlayers.length < 2}
+                type="button"
+                onClick={onStartMatch}
+                disabled={!canStart}
                 className={`w-full py-4 rounded-xl font-black text-xl shadow-lg transition flex items-center justify-center gap-2 ${
-                  state.royalePlayers.length < 2
+                  !canStart
                     ? "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-slate-200 dark:border-slate-700"
-                    : "bg-purple-600 hover:bg-purple-500 text-white shadow-purple-500/30 dark:shadow-purple-900/40"
+                    : accentBtn
                 }`}
               >
-                {state.royalePlayers.length < 2 ? (
-                  "WAITING FOR PLAYERS..."
+                {!canStart ? (
+                  `WAITING FOR PLAYERS (${connectedPlayers.length}/${minPlayers})...`
                 ) : (
                   <>
-                    <Play size={20} fill="currentColor" /> START GAME
+                    <Play size={20} fill="currentColor" /> START MATCH
                   </>
                 )}
               </button>
@@ -318,83 +537,6 @@ export function Lobby({
               </div>
             )}
           </div>
-        </div>
-      </div>
-    );
-  }
-
-  // --- ROOM LOBBY (Classic 1v1 - Green) ---
-  if (state.roomCode && state.mode === "1v1") {
-    const isP1 = state.myRole === "p1";
-    const meReady = isP1 ? state.readyStatus.p1 : state.readyStatus.p2;
-    const oppReady = isP1 ? state.readyStatus.p2 : state.readyStatus.p1;
-    const oppName = isP1 ? state.names.p2 : state.names.p1;
-
-    return (
-      <div className="h-full flex items-start justify-center p-4 pt-20 md:pt-32">
-        <div className="w-full max-w-md rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 backdrop-blur px-6 py-8 shadow-2xl text-center space-y-6 relative transition-colors">
-          <button
-            onClick={onLeaveRoom}
-            className="absolute top-4 right-4 p-2 text-slate-400 hover:text-red-500 dark:text-slate-600 dark:hover:text-red-400 transition"
-          >
-            <LogOut size={20} />
-          </button>
-
-          <div className="space-y-2">
-            <h2 className="text-3xl font-black italic text-slate-900 dark:text-white">
-              1v1 LOBBY
-            </h2>
-            <div className="flex items-center justify-center gap-3">
-              <div className="text-4xl font-mono font-black tracking-widest text-emerald-500 dark:text-emerald-300">
-                {state.roomCode}
-              </div>
-              <button
-                onClick={onCopy}
-                className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-white"
-              >
-                <Copy size={18} />
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div
-              className={`p-4 rounded-2xl border ${meReady ? "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-500/50" : "bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700"}`}
-            >
-              <div className="text-[10px] font-black uppercase text-slate-400 mb-1">
-                {playerName || "YOU"}
-              </div>
-              <div
-                className={`font-bold ${meReady ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400 dark:text-slate-300"}`}
-              >
-                {meReady ? "READY" : "NOT READY"}
-              </div>
-            </div>
-            <div
-              className={`p-4 rounded-2xl border ${oppReady ? "bg-emerald-50 dark:bg-emerald-500/10 border-emerald-500/50" : "bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700"}`}
-            >
-              <div className="text-[10px] font-black uppercase text-slate-400 mb-1">
-                {oppName}
-              </div>
-              <div
-                className={`font-bold ${oppReady ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400 dark:text-slate-300"}`}
-              >
-                {oppReady ? "READY" : "WAITING..."}
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={onReady}
-            disabled={meReady}
-            className={`w-full py-4 rounded-2xl font-black text-xl transition active:scale-[0.99] ${
-              meReady
-                ? "bg-slate-200 dark:bg-slate-700 text-slate-400 cursor-default"
-                : "bg-emerald-500 hover:bg-emerald-400 text-white shadow-lg shadow-emerald-500/20 dark:shadow-emerald-900/20"
-            }`}
-          >
-            {meReady ? "WAITING FOR OPPONENT..." : "I AM READY"}
-          </button>
         </div>
       </div>
     );

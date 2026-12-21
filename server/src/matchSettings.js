@@ -29,12 +29,22 @@ const DEFAULT_MATCH_SETTINGS = Object.freeze({
   }),
 });
 
-const ROUNDS_LIMITS = Object.freeze({ min: 1, max: 30 });
+const MATCH_SETTINGS_LIMITS = Object.freeze({
+  minAnswerLength: Object.freeze({ min: 3, max: 10 }),
+  scoreToWin: Object.freeze({ min: 1, max: 100 }),
+  rounds: Object.freeze({ min: 1, max: 30 }),
+  countdownMs: Object.freeze({ min: 1000, max: 10000 }),
+  pickMs: Object.freeze({ min: 2000, max: 30000 }),
+  raceMs: Object.freeze({ min: 5000, max: 120000 }),
+  roundResultMs: Object.freeze({ min: 1000, max: 15000 }),
+});
 
-function resolveRounds(value, fallback) {
+const ROUNDS_LIMITS = MATCH_SETTINGS_LIMITS.rounds;
+
+function clampInteger(value, limits, fallback) {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  const rounded = Math.trunc(value);
-  return Math.min(ROUNDS_LIMITS.max, Math.max(ROUNDS_LIMITS.min, rounded));
+  const truncated = Math.trunc(value);
+  return Math.min(limits.max, Math.max(limits.min, truncated));
 }
 
 function buildMatchSettings(mode, overrides = {}) {
@@ -45,8 +55,13 @@ function buildMatchSettings(mode, overrides = {}) {
 
   const next = { ...defaults };
 
-  if (mode === MODES.ROYALE && overrides && "rounds" in overrides) {
-    next.rounds = resolveRounds(overrides.rounds, defaults.rounds);
+  if (overrides && typeof overrides === "object") {
+    for (const [key, limits] of Object.entries(MATCH_SETTINGS_LIMITS)) {
+      if (defaults[key] === null) continue;
+      if (key in overrides) {
+        next[key] = clampInteger(overrides[key], limits, defaults[key]);
+      }
+    }
   }
 
   return Object.freeze(next);
@@ -54,6 +69,7 @@ function buildMatchSettings(mode, overrides = {}) {
 
 module.exports = {
   DEFAULT_MATCH_SETTINGS,
+  MATCH_SETTINGS_LIMITS,
   ROUNDS_LIMITS,
   buildMatchSettings,
 };

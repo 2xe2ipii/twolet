@@ -3,11 +3,14 @@ import { socket } from "../socketClient";
 import confetti from "canvas-confetti";
 import { isActiveMatchPhase } from "../types";
 import type {
+  GameMode,
   GameState,
   LogEntry,
+  MatchSettings,
   Names,
   PendingMatch,
   RematchStatus,
+  RoomPlayer,
   Scores,
   ReadyStatus,
 } from "../types";
@@ -48,8 +51,12 @@ export function useGameSocket(
     pendingMatch: null,
     matchSettings: null,
 
-    // Royale State Defaults
+    // Unified Room State
     mode: "1v1",
+    isQuickMatch: false,
+    hostKey: null,
+    hostId: null,
+    roomPlayers: [],
     royalePlayers: [],
     currentRound: 0,
     totalRounds: 0,
@@ -101,8 +108,12 @@ export function useGameSocket(
       pendingMatch: null,
       matchSettings: null,
 
-      // Royale Reset
+      // Unified Room Reset
       mode: "1v1",
+      isQuickMatch: false,
+      hostKey: null,
+      hostId: null,
+      roomPlayers: [],
       royalePlayers: [],
       currentRound: 0,
       totalRounds: 0,
@@ -115,18 +126,39 @@ export function useGameSocket(
   // Emits
   // -------------------------
 
-  const createRoom = () => socket.emit("create_room"); // Default 1v1
+  const createRoom = () =>
+    socket.emit("create_room", {
+      mode: "1v1",
+      name: cleanName(playerNameRef.current),
+    });
 
-  // FIX: This was missing from the export list below
-  const createRoyaleRoom = () => socket.emit("create_room", { mode: "ROYALE" });
+  const createRoyaleRoom = () =>
+    socket.emit("create_room", {
+      mode: "ROYALE",
+      name: cleanName(playerNameRef.current),
+    });
 
   const joinRoom = (code: string) => {
-    // Pass name so if we join Royale, we enter with a name immediately
     socket.emit("join_room", { code, name: playerNameRef.current });
   };
 
   const joinRoyale = () => {
     socket.emit("join_royale", { username: playerNameRef.current });
+  };
+
+  const updateRoomSettings = (updates: {
+    mode?: GameMode;
+    settings?: Partial<MatchSettings>;
+  }) => {
+    const { roomCode } = stateRef.current;
+    if (!roomCode) return;
+    socket.emit("update_room_settings", { roomCode, ...updates });
+  };
+
+  const startMatch = (settings?: Partial<MatchSettings>) => {
+    const { roomCode } = stateRef.current;
+    if (!roomCode) return;
+    socket.emit("start_match", { roomCode, settings });
   };
 
   const startRoyale = (rounds: number) => {
@@ -234,11 +266,19 @@ export function useGameSocket(
       role,
       playerKey,
       mode,
+      hostKey,
+      hostId,
+      settings,
+      isQuickMatch,
     }: {
       code: string;
       role?: "p1" | "p2" | null;
       playerKey: string;
       mode?: string;
+      hostKey?: string | null;
+      hostId?: string | null;
+      settings?: MatchSettings | null;
+      isQuickMatch?: boolean;
     }) => {
       const isRoyale = String(mode || "").toUpperCase() === "ROYALE";
       updateState({
@@ -247,6 +287,10 @@ export function useGameSocket(
         playerKey,
         pendingMatch: null,
         mode: isRoyale ? "ROYALE" : "1v1",
+        ...(hostKey !== undefined ? { hostKey } : {}),
+        ...(hostId !== undefined ? { hostId } : {}),
+        ...(settings !== undefined ? { matchSettings: settings } : {}),
+        ...(typeof isQuickMatch === "boolean" ? { isQuickMatch } : {}),
       });
 
       localStorage.setItem(
@@ -286,12 +330,130 @@ export function useGameSocket(
     });
 
     socket.on(
+      "host_update",
+      ({
+        hostId,
+        hostKey,
+      }: {
+        hostId?: string | null;
+        hostKey?: string | null;
+      }) => {
+        if (!isInRoom()) return;
+        const nextPlayers = stateRef.current.roomPlayers.map((p) => ({
+          ...p,
+          isHost:
+            hostKey != null ? p.key === hostKey : p.id === (hostId ?? null),
+        }));
+        updateState({
+          ...(hostId !== undefined ? { hostId } : {}),
+          ...(hostKey !== undefined ? { hostKey } : {}),
+          roomPlayers: nextPlayers,
+          royalePlayers: nextPlayers,
+        });
+      }
+    );
+
+    const applyRoomState = (data: {
+      mode?: GameMode;
+      isQuickMatch?: boolean;
+      hostKey?: string | null;
+      hostId?: string | null;
+      phase?: GameState["phase"];
+      settings?: GameState["matchSettings"];
+      players?: RoomPlayer[];
+      round?: number;
+      totalRounds?: number;
+      letters?: string[];
+      draw?: boolean;
+      roundEndsAt?: number | null;
+      resultEndsAt?: number | null;
+      preEndsAt?: number | null;
+      pickEndsAt?: number | null;
+    }) => {
+      if (!isInRoom()) return;
+      const nextMode = data.mode ?? stateRef.current.mode;
+      const nextPhase = data.phase ?? stateRef.current.phase;
+      const nextPlayers = data.players ?? stateRef.current.roomPlayers;
+      const myKey = stateRef.current.playerKey;
+      const myIndex = nextPlayers.findIndex((p) => p.key === myKey);
+      const isDuel = nextMode === "1v1";
+
+      updateState({
+        mode: nextMode,
+        phase: nextPhase,
+        ...(typeof data.isQuickMatch === "boolean"
+          ? { isQuickMatch: data.isQuickMatch }
+          : {}),
+        ...(data.hostKey !== undefined ? { hostKey: data.hostKey } : {}),
+        ...(data.hostId !== undefined ? { hostId: data.hostId } : {}),
+        ...(nextPhase === "LOBBY"
+          ? { matchForfeit: false, matchDraw: false }
+          : {}),
+        ...(typeof data.draw === "boolean" ? { matchDraw: data.draw } : {}),
+        ...(data.settings !== undefined
+          ? { matchSettings: data.settings }
+          : {}),
+        roomPlayers: nextPlayers,
+        royalePlayers: nextPlayers,
+        ...(isDuel
+          ? {
+              myRole:
+                myIndex === 0
+                  ? "p1"
+                  : myIndex === 1
+                    ? "p2"
+                    : stateRef.current.myRole,
+              names: {
+                p1: nextPlayers[0]?.name ?? "Player 1",
+                p2: nextPlayers[1]?.name ?? "Player 2",
+              },
+              readyStatus: {
+                p1: Boolean(nextPlayers[0]?.ready),
+                p2: Boolean(nextPlayers[1]?.ready),
+              },
+            }
+          : {}),
+        currentRound:
+          typeof data.round === "number"
+            ? data.round
+            : stateRef.current.currentRound,
+        totalRounds:
+          typeof data.totalRounds === "number"
+            ? data.totalRounds
+            : typeof data.settings?.rounds === "number"
+              ? data.settings.rounds
+              : stateRef.current.totalRounds,
+        ...(data.letters !== undefined ? { activeLetters: data.letters } : {}),
+        ...(data.roundEndsAt !== undefined
+          ? { roundEndsAt: data.roundEndsAt }
+          : {}),
+        ...(data.resultEndsAt !== undefined
+          ? { resultEndsAt: data.resultEndsAt }
+          : {}),
+        ...(data.preEndsAt !== undefined ? { preEndsAt: data.preEndsAt } : {}),
+        ...(data.pickEndsAt !== undefined
+          ? { pickEndsAt: data.pickEndsAt }
+          : {}),
+      });
+    };
+
+    socket.on("room_state", applyRoomState);
+
+    socket.on(
       "sync_state",
       (s: {
+        mode?: GameMode;
+        isQuickMatch?: boolean;
+        hostKey?: string | null;
+        hostId?: string | null;
+        role?: "p1" | "p2" | null;
         phase: GameState["phase"];
         settings?: GameState["matchSettings"];
-        names: Names;
-        scores: Scores;
+        roomPlayers?: RoomPlayer[];
+        round?: number;
+        totalRounds?: number;
+        names?: Names;
+        scores?: Scores;
         winningWord?: string | null;
         winningPoints?: number | null;
         winnerRole?: "p1" | "p2" | null;
@@ -311,15 +473,24 @@ export function useGameSocket(
       }) => {
         if (!isInRoom()) return;
         updateState({
+          ...(s.mode ? { mode: s.mode } : {}),
+          ...(typeof s.isQuickMatch === "boolean"
+            ? { isQuickMatch: s.isQuickMatch }
+            : {}),
+          ...(s.hostKey !== undefined ? { hostKey: s.hostKey } : {}),
+          ...(s.hostId !== undefined ? { hostId: s.hostId } : {}),
+          ...(s.role !== undefined ? { myRole: s.role } : {}),
           phase: s.phase,
-          matchSettings:
-            s.settings !== undefined
-              ? s.settings
-              : s.phase === "LOBBY"
-                ? null
-                : stateRef.current.matchSettings,
-          names: s.names,
-          scores: s.scores,
+          ...(s.settings !== undefined ? { matchSettings: s.settings } : {}),
+          ...(s.roomPlayers
+            ? { roomPlayers: s.roomPlayers, royalePlayers: s.roomPlayers }
+            : {}),
+          ...(typeof s.round === "number" ? { currentRound: s.round } : {}),
+          ...(typeof s.totalRounds === "number"
+            ? { totalRounds: s.totalRounds }
+            : {}),
+          ...(s.names ? { names: s.names } : {}),
+          ...(s.scores ? { scores: s.scores } : {}),
           matchWord: s.winningWord || "",
           matchPoints:
             typeof s.winningPoints === "number" ? s.winningPoints : null,
@@ -331,7 +502,7 @@ export function useGameSocket(
             typeof s.pausedRemainingMs === "number"
               ? s.pausedRemainingMs
               : null,
-          readyStatus: s.ready || { p1: false, p2: false },
+          ...(s.ready ? { readyStatus: s.ready } : {}),
           preEndsAt: s.preEndsAt,
           pickEndsAt: s.pickEndsAt,
           roundEndsAt: s.roundEndsAt,
@@ -656,7 +827,6 @@ export function useGameSocket(
       if (!isInRoom()) return;
       updateState({
         phase: "LOBBY",
-        matchSettings: null,
         scores,
         rematchStatus: null,
         matchWord: "",
@@ -683,55 +853,11 @@ export function useGameSocket(
       clearSession();
     });
 
-    socket.on("error_message", (msg: string) => alert(msg));
+    socket.on("error_message", (msg: string) => toast(msg));
 
-    // Royale Updates
-    socket.on(
-      "royale_state_update",
-      (data: {
-        phase?: GameState["phase"];
-        settings?: GameState["matchSettings"];
-        players?: GameState["royalePlayers"];
-        round?: number;
-        totalRounds?: number;
-        letters?: string[];
-        draw?: boolean;
-        roundEndsAt?: number | null;
-        resultEndsAt?: number | null;
-        preEndsAt?: number | null;
-      }) => {
-        if (!isInRoom()) return;
-        const nextPhase = data.phase ?? stateRef.current.phase;
-        updateState({
-          mode: "ROYALE",
-          phase: nextPhase,
-          ...(nextPhase === "LOBBY"
-            ? { matchForfeit: false, matchDraw: false }
-            : {}),
-          ...(typeof data.draw === "boolean" ? { matchDraw: data.draw } : {}),
-          matchSettings:
-            data.settings !== undefined
-              ? data.settings
-              : nextPhase === "LOBBY"
-                ? null
-                : stateRef.current.matchSettings,
-          royalePlayers: data.players ?? stateRef.current.royalePlayers,
-          currentRound:
-            typeof data.round === "number"
-              ? data.round
-              : stateRef.current.currentRound,
-          totalRounds:
-            typeof data.totalRounds === "number"
-              ? data.totalRounds
-              : typeof data.settings?.rounds === "number"
-                ? data.settings.rounds
-                : stateRef.current.totalRounds,
-          activeLetters: data.letters || [],
-          roundEndsAt: data.roundEndsAt || stateRef.current.roundEndsAt,
-          resultEndsAt: data.resultEndsAt ?? stateRef.current.resultEndsAt,
-          preEndsAt: data.preEndsAt ?? stateRef.current.preEndsAt,
-        });
-      }
+    // Legacy Royale Updates (reuses applyRoomState)
+    socket.on("royale_state_update", (data) =>
+      applyRoomState({ ...data, mode: "ROYALE" })
     );
 
     socket.on(
@@ -782,7 +908,9 @@ export function useGameSocket(
     createRoyaleRoom,
     joinRoom,
     joinRoyale,
-    startRoyale, // <--- This now accepts an argument
+    updateRoomSettings,
+    startMatch,
+    startRoyale,
     leaveRoom,
     leaveMatch,
     joinQueue,

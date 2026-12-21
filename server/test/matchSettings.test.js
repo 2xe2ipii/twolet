@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { MODES } = require("../src/constants");
+const { MODES, isDuelMode } = require("../src/constants");
 const { buildMatchSettings } = require("../src/matchSettings");
 
 describe("buildMatchSettings", () => {
@@ -69,24 +69,78 @@ describe("buildMatchSettings", () => {
     );
   });
 
-  it("ignores non-Rounds overrides and ignores Rounds override in Duel", () => {
-    const duel = buildMatchSettings(MODES.DUEL, {
+  it("clamps all Host Match Settings overrides within safe server-side bounds", () => {
+    const duelLow = buildMatchSettings(MODES.DUEL, {
+      minAnswerLength: 1,
+      scoreToWin: 0,
       rounds: 15,
-      scoreToWin: 99,
+      countdownMs: 200,
+      pickMs: 500,
       raceMs: 1000,
+      roundResultMs: 100,
     });
-    assert.equal(duel.rounds, null);
-    assert.equal(duel.scoreToWin, 15);
-    assert.equal(duel.raceMs, 20000);
+    assert.equal(duelLow.minAnswerLength, 3);
+    assert.equal(duelLow.scoreToWin, 1);
+    assert.equal(duelLow.rounds, null);
+    assert.equal(duelLow.countdownMs, 1000);
+    assert.equal(duelLow.pickMs, 2000);
+    assert.equal(duelLow.raceMs, 5000);
+    assert.equal(duelLow.roundResultMs, 1000);
 
-    const royale = buildMatchSettings(MODES.ROYALE, {
-      rounds: 20,
-      raceMs: 1000,
+    const duelHigh = buildMatchSettings(MODES.DUEL, {
       minAnswerLength: 99,
+      scoreToWin: 500,
+      countdownMs: 99999,
+      pickMs: 99999,
+      raceMs: 999999,
+      roundResultMs: 99999,
     });
-    assert.equal(royale.rounds, 20);
-    assert.equal(royale.raceMs, 20000);
-    assert.equal(royale.minAnswerLength, 3);
+    assert.equal(duelHigh.minAnswerLength, 10);
+    assert.equal(duelHigh.scoreToWin, 100);
+    assert.equal(duelHigh.countdownMs, 10000);
+    assert.equal(duelHigh.pickMs, 30000);
+    assert.equal(duelHigh.raceMs, 120000);
+    assert.equal(duelHigh.roundResultMs, 15000);
+
+    const royaleClamped = buildMatchSettings(MODES.ROYALE, {
+      scoreToWin: 50,
+      pickMs: 8000,
+      rounds: 20,
+      minAnswerLength: 5.9,
+      raceMs: 45000.8,
+      countdownMs: 4000,
+      roundResultMs: 5000,
+    });
+    assert.equal(royaleClamped.scoreToWin, null);
+    assert.equal(royaleClamped.pickMs, null);
+    assert.equal(royaleClamped.rounds, 20);
+    assert.equal(royaleClamped.minAnswerLength, 5);
+    assert.equal(royaleClamped.raceMs, 45000);
+    assert.equal(royaleClamped.countdownMs, 4000);
+    assert.equal(royaleClamped.roundResultMs, 5000);
+  });
+
+  it("ignores non-finite and non-numeric override values", () => {
+    const duel = buildMatchSettings(MODES.DUEL, {
+      minAnswerLength: "5",
+      scoreToWin: NaN,
+      countdownMs: Infinity,
+      pickMs: -Infinity,
+      raceMs: null,
+      roundResultMs: undefined,
+    });
+    assert.equal(duel.minAnswerLength, 3);
+    assert.equal(duel.scoreToWin, 15);
+    assert.equal(duel.countdownMs, 3000);
+    assert.equal(duel.pickMs, 5000);
+    assert.equal(duel.raceMs, 20000);
+    assert.equal(duel.roundResultMs, 3000);
+  });
+
+  it("identifies Duel modes with isDuelMode", () => {
+    assert.equal(isDuelMode(MODES.DUEL), true);
+    assert.equal(isDuelMode(MODES.ROYALE), false);
+    assert.equal(isDuelMode("UNKNOWN"), false);
   });
 
   it("freezes the returned settings so they cannot change mid-Match", () => {

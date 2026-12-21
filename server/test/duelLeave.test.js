@@ -12,19 +12,19 @@ describe("Duel Leave and Ghost-Match fix (RoomManager)", () => {
     const s1 = makeSocket("sock-1");
     const s2 = makeSocket("sock-2");
 
-    const room = RoomManager.createRoom(MODES.DUEL);
-    room.p1 = s1.id;
-    room.p2 = s2.id;
-    room.p2Key = "p2_test";
-    s1.join(room.code);
-    s2.join(room.code);
+    const room = RoomManager.createHostRoom(io, s1, {
+      mode: MODES.DUEL,
+      name: "Player 1",
+    });
+    RoomManager.joinRoomByCode(io, s2, room.code, "Player 2");
+    const p1Key = room.players[0].key;
+    const p2Key = room.players[1].key;
 
     // Start Duel -> Countdown -> Pick -> Race
-    RoomManager.setPlayerReady(io, room.code, room, "p1");
-    RoomManager.setPlayerReady(io, room.code, room, "p2");
+    RoomManager.startMatch(io, room.code, room, s1.id);
     t.mock.timers.tick(room.match.settings.countdownMs);
-    RoomManager.submitDuelLetter(io, room.code, room, room.p1Key, "S");
-    RoomManager.submitDuelLetter(io, room.code, room, room.p2Key, "E");
+    RoomManager.submitDuelLetter(io, room.code, room, p1Key, "S");
+    RoomManager.submitDuelLetter(io, room.code, room, p2Key, "E");
     assert.equal(RoomManager.computePhase(room), PHASES.RACING);
 
     // Clear prior setup events so we only inspect Leave and afterwards
@@ -49,20 +49,25 @@ describe("Duel Leave and Ghost-Match fix (RoomManager)", () => {
         },
       },
     ]);
-    assert.deepEqual(eventsBySocket.get(s2.id), [
-      {
-        event: "match_over",
-        payload: {
-          winnerRole: "p2",
-          winningWord: null,
-          points: null,
-          scores: { p1: 0, p2: 0 },
-          draw: false,
-          forfeit: true,
-          forfeitedRole: "p1",
-        },
+    const s2MatchOver = eventsBySocket
+      .get(s2.id)
+      .find((e) => e.event === "match_over");
+    assert.deepEqual(s2MatchOver, {
+      event: "match_over",
+      payload: {
+        winnerRole: "p2",
+        winningWord: null,
+        points: null,
+        scores: { p1: 0, p2: 0 },
+        draw: false,
+        forfeit: true,
+        forfeitedRole: "p1",
       },
-    ]);
+    });
+    // Host transferred to player 2
+    assert.equal(room.hostId, s2.id);
+    assert.equal(room.hostKey, p2Key);
+    assert.ok(eventsBySocket.get(s2.id).some((e) => e.event === "host_update"));
 
     // Player 1 is removed from the Socket.IO room so no further Match messages reach them
     assert.equal(roomMembers.get(room.code).has(s1.id), false);

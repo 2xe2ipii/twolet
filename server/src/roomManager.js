@@ -1,11 +1,11 @@
 // roomManager.js
-// Classic (1v1) + Royale combined
+// Unified Host-owned Room manager for Duel and Royale
 
 const {
   PHASES,
   MODES,
-  REJOIN_GRACE_MS,
   MATCH_OFFER_WINDOW_MS,
+  isDuelMode,
 } = require("./constants");
 
 const {
@@ -36,47 +36,118 @@ const clearWakeTimer = (room) => {
 
 const clearAllTimers = (room) => {
   if (!room) return;
-
   clearWakeTimer(room);
-
-  // Classic disconnect timers
-  if (room.mode === MODES?.CLASSIC || room.mode == null) {
-    clearTimer(room.p1DisconnectTimeoutId);
-    clearTimer(room.p2DisconnectTimeoutId);
-    room.p1DisconnectTimeoutId = null;
-    room.p2DisconnectTimeoutId = null;
-  }
 };
 
-const clearDisconnectTimerClassic = (room, role) => {
-  if (!room) return;
-  if (role === "p1") {
-    clearTimer(room.p1DisconnectTimeoutId);
-    room.p1DisconnectTimeoutId = null;
-  } else {
-    clearTimer(room.p2DisconnectTimeoutId);
-    room.p2DisconnectTimeoutId = null;
+const cleanPlayerName = (name) =>
+  String(name || "")
+    .trim()
+    .slice(0, 16);
+
+const normalizeMode = (raw) => {
+  if (raw === MODES.ROYALE) return MODES.ROYALE;
+  if (raw === MODES.DUEL) return MODES.DUEL;
+  const upper = String(raw || "")
+    .trim()
+    .toUpperCase();
+  if (upper === "ROYALE") return MODES.ROYALE;
+  if (upper === "DUEL" || upper === "1V1" || upper === "CLASSIC") {
+    return MODES.DUEL;
   }
+  return null;
 };
 
 const getRoom = (code) => rooms[code];
 
-// Duel identity helpers
-const roleOfKey = (r, k) =>
-  k === r.p1Key ? "p1" : k === r.p2Key ? "p2" : null;
-const roleOfSocket = (r, id) =>
-  r.p1 === id ? "p1" : r.p2 === id ? "p2" : null;
-const opponentSocketId = (r, role) => (role === "p1" ? r.p2 : r.p1);
-const socketIdOfKey = (r, k) =>
-  k === r.p1Key ? r.p1 : k === r.p2Key ? r.p2 : null;
-const clearDuelSeat = (room, role) => {
-  if (role === "p1") {
-    room.p1 = null;
-    room.p1Ready = false;
-  } else {
-    room.p2 = null;
-    room.p2Ready = false;
+const getConnectedPlayers = (room) =>
+  room && room.players ? room.players.filter((p) => p.connected) : [];
+
+const getPlayerById = (room, socketId) =>
+  room && room.players
+    ? room.players.find((p) => p.id === socketId) || null
+    : null;
+
+const getPlayerByKey = (room, key) =>
+  room && room.players ? room.players.find((p) => p.key === key) || null : null;
+
+const socketIdOfKey = (room, key) => getPlayerByKey(room, key)?.id || null;
+
+const createPlayerEntry = (id, name, overrides = {}) => ({
+  id,
+  key: randId(18),
+  name,
+  connected: true,
+  inLobby: true,
+  ready: false,
+  rematchRequested: false,
+  ...overrides,
+});
+
+// Duel seat/role helpers derived from unified players array
+const duelOrderKeys = (room) => {
+  if (room.match && isDuelMode(room.mode)) {
+    return [
+      room.match.players[0]?.key || null,
+      room.match.players[1]?.key || null,
+    ];
   }
+  return [room.players[0]?.key || null, room.players[1]?.key || null];
+};
+
+const roleOfKey = (room, key) => {
+  if (!room || !key) return null;
+  const [p1Key, p2Key] = duelOrderKeys(room);
+  if (key === p1Key) return "p1";
+  if (key === p2Key) return "p2";
+  return null;
+};
+
+const roleOfSocket = (room, socketId) => {
+  const player = getPlayerById(room, socketId);
+  if (!player) return null;
+  return roleOfKey(room, player.key);
+};
+
+const keyOfRole = (room, role) => {
+  const [p1Key, p2Key] = duelOrderKeys(room);
+  return role === "p1" ? p1Key : role === "p2" ? p2Key : null;
+};
+
+const opponentSocketId = (room, role) => {
+  const oppKey = role === "p1" ? keyOfRole(room, "p2") : keyOfRole(room, "p1");
+  return socketIdOfKey(room, oppKey);
+};
+
+const duelNames = (room) => {
+  const [p1Key, p2Key] = duelOrderKeys(room);
+  return {
+    p1: getPlayerByKey(room, p1Key)?.name || "Player 1",
+    p2: getPlayerByKey(room, p2Key)?.name || "Player 2",
+  };
+};
+
+const duelReady = (room) => {
+  const [p1Key, p2Key] = duelOrderKeys(room);
+  return {
+    p1: Boolean(getPlayerByKey(room, p1Key)?.ready),
+    p2: Boolean(getPlayerByKey(room, p2Key)?.ready),
+  };
+};
+
+const duelRematch = (room) => {
+  const [p1Key, p2Key] = duelOrderKeys(room);
+  return {
+    p1: Boolean(getPlayerByKey(room, p1Key)?.rematchRequested),
+    p2: Boolean(getPlayerByKey(room, p2Key)?.rematchRequested),
+  };
+};
+
+const duelScores = (room) => {
+  if (!room.match) return { p1: 0, p2: 0 };
+  const [p1Key, p2Key] = duelOrderKeys(room);
+  const p1 = room.match.players.find((p) => p.key === p1Key);
+  const p2 = room.match.players.find((p) => p.key === p2Key);
+  return { p1: p1 ? p1.score : 0, p2: p2 ? p2.score : 0 };
 };
 
 const WIRE_PHASE_BY_MATCH_PHASE = {
@@ -93,39 +164,53 @@ const computePhase = (room) => {
   return WIRE_PHASE_BY_MATCH_PHASE[room.match.phase] || PHASES.LOBBY;
 };
 
-// -------------------- Royale Helpers --------------------
-
-const royaleSocketIdOfKey = (room, key) =>
-  room.players.find((p) => p.key === key)?.id || null;
+// -------------------- Host & Broadcast Helpers --------------------
 
 const getNextHost = (room) => {
   if (!room || !room.players) return null;
-  return room.players.find((p) => p.connected);
+  return room.players.find((p) => p.connected) || null;
 };
 
-const updateRoyaleHost = (io, room) => {
-  const nextHost = getNextHost(room);
-  if (nextHost) {
-    room.hostId = nextHost.id;
-    io.to(room.code).emit("host_update", { hostId: room.hostId });
+const assignHost = (io, room, player, shouldEmit = true) => {
+  room.hostKey = player ? player.key : null;
+  room.hostId = player ? player.id : null;
+  if (shouldEmit && room.hostId) {
+    io.to(room.code).emit("host_update", {
+      hostId: room.hostId,
+      hostKey: room.hostKey,
+    });
   }
 };
 
-const broadcastRoyaleState = (io, room) => {
-  if (!room || room.mode !== MODES.ROYALE) return;
+const transferHostIfNeeded = (io, room) => {
+  if (!room || room.isQuickMatch) return false;
+  const currentHost = room.hostKey ? getPlayerByKey(room, room.hostKey) : null;
+  if (currentHost && currentHost.connected && currentHost.id === room.hostId) {
+    return false;
+  }
+  if (currentHost && currentHost.connected) {
+    assignHost(io, room, currentHost, true);
+    return true;
+  }
+  const nextHost = getNextHost(room);
+  assignHost(io, room, nextHost, Boolean(nextHost));
+  return Boolean(nextHost);
+};
 
+const serializePlayers = (room) => {
   const m = room.match;
-  const phase = computePhase(room);
-
-  const playerList = room.players.map((p) => {
+  return room.players.map((p) => {
     const mp = m ? m.players.find((x) => x.key === p.key) : null;
     return {
       id: p.id,
+      key: p.key,
       name: p.name,
       score: mp ? mp.score : 0,
-      isHost: p.id === room.hostId,
+      isHost: p.key === room.hostKey,
       connected: mp ? mp.connected : p.connected,
+      inLobby: p.inLobby,
       ready: p.ready,
+      rematchRequested: p.rematchRequested,
       finishedRound: mp ? mp.finishedRound : false,
       roundPoints: mp ? mp.roundPoints : 0,
       roundBasePoints: mp ? mp.roundBasePoints : 0,
@@ -133,161 +218,244 @@ const broadcastRoyaleState = (io, room) => {
       roundWord: mp ? mp.roundWord : null,
     };
   });
+};
 
-  io.to(room.code).emit("royale_state_update", {
+const buildRoomStatePayload = (room) => {
+  const m = room.match;
+  const phase = computePhase(room);
+  const activeSettings = m ? m.settings : room.settings;
+
+  return {
+    code: room.code,
+    mode: room.mode,
+    isQuickMatch: room.isQuickMatch,
     phase,
-    players: playerList,
+    hostKey: room.hostKey,
+    hostId: room.hostId,
+    settings: activeSettings,
+    players: serializePlayers(room),
     round: m ? m.round : 0,
-    totalRounds: m
-      ? m.settings.rounds
-      : DEFAULT_MATCH_SETTINGS[MODES.ROYALE].rounds,
-    settings: m ? m.settings : null,
+    totalRounds: activeSettings.rounds ?? 0,
     letters: m ? m.letterPair : [],
     draw: Boolean(m && m.draw),
     roundEndsAt: phase === PHASES.RACING ? m.phaseEndsAt : null,
     resultEndsAt: phase === PHASES.ROUND_RESULT ? m.phaseEndsAt : null,
     preEndsAt: phase === PHASES.PRE ? m.phaseEndsAt : null,
-  });
+    pickEndsAt: phase === PHASES.PICKING ? m.phaseEndsAt : null,
+  };
+};
+
+const broadcastRoomState = (io, room) => {
+  if (!room) return;
+  const payload = buildRoomStatePayload(room);
+  io.to(room.code).emit("room_state", payload);
+
+  if (room.mode === MODES.ROYALE) {
+    io.to(room.code).emit("royale_state_update", payload);
+  } else if (!room.match) {
+    io.to(room.code).emit("names_update", duelNames(room));
+    io.to(room.code).emit("ready_status", duelReady(room));
+  }
+};
+
+const buildSyncStatePayload = (room, player) => {
+  const m = room.match;
+  const phase = computePhase(room);
+  const isDuel = isDuelMode(room.mode);
+  const role = isDuel ? roleOfKey(room, player.key) : null;
+  const myMatchPlayer = m ? m.players.find((p) => p.key === player.key) : null;
+  const activeSettings = m ? m.settings : room.settings;
+
+  return {
+    code: room.code,
+    mode: room.mode,
+    isQuickMatch: room.isQuickMatch,
+    hostKey: room.hostKey,
+    hostId: room.hostId,
+    role,
+    phase,
+    settings: activeSettings,
+    roomPlayers: serializePlayers(room),
+    round: m ? m.round : 0,
+    totalRounds: activeSettings.rounds ?? 0,
+    ...(isDuel
+      ? {
+          names: duelNames(room),
+          scores: duelScores(room),
+          ready: duelReady(room),
+          rematch: duelRematch(room),
+        }
+      : {
+          rematch: null,
+        }),
+    matchOver: phase === PHASES.GAME_OVER,
+    winnerRole: isDuel && m && m.winner ? roleOfKey(room, m.winner) : null,
+    forfeit: m ? m.players.some((p) => p.forfeited) : false,
+    winningWord: m ? m.winningWord || "" : "",
+    winningPoints: m ? m.winningPoints : null,
+    draw: Boolean(m && m.draw),
+    preEndsAt: phase === PHASES.PRE ? m.phaseEndsAt : null,
+    pickEndsAt: phase === PHASES.PICKING ? m.phaseEndsAt : null,
+    roundEndsAt: phase === PHASES.RACING ? m.phaseEndsAt : null,
+    resultEndsAt: phase === PHASES.ROUND_RESULT ? m.phaseEndsAt : null,
+    roundResult:
+      phase === PHASES.ROUND_RESULT
+        ? isDuel
+          ? {
+              winnerRole: m.roundWinnerKey
+                ? roleOfKey(room, m.roundWinnerKey)
+                : null,
+              word: m.roundWinningWord,
+              points: m.roundWinnerPoints,
+            }
+          : {
+              winnerName: m.roundWinnerName ?? null,
+              word: m.roundWinningWord ?? null,
+              points: m.roundWinnerPoints ?? null,
+            }
+        : null,
+    paused: Boolean(m && m.paused),
+    pausedRemainingMs: m ? m.pausedRemainingMs : null,
+    lockedLetter: myMatchPlayer ? myMatchPlayer.pickedLetter : null,
+    letters: m ? m.letterPair : [],
+  };
 };
 
 const leaveSocketRoom = (io, code, sid) => {
+  if (!sid) return;
   const sock = io.sockets?.sockets?.get(sid);
   if (sock) sock.leave(code);
 };
 
-// NEW: Explicit Leave Room (button click)
-const handleLeaveRoom = (io, code, room, socketId) => {
-  if (!room) return;
+// -------------------- Room Creation & Joining --------------------
 
-  // ROYALE: Lobby removal, active-Match Forfeit, or Match Over cleanup
-  if (room.mode === MODES.ROYALE) {
-    const player = room.players.find((p) => p.id === socketId);
-    if (!player) return;
+const createRoom = (mode = MODES.DUEL) => {
+  const validMode = normalizeMode(mode) || MODES.DUEL;
+  const code = generateRoomCode(rooms);
 
-    // Lobby (no Match yet) -> remove immediately
-    if (!room.match) {
-      room.players = room.players.filter((p) => p.id !== socketId);
-      leaveSocketRoom(io, code, socketId);
+  rooms[code] = {
+    code,
+    isQuickMatch: false,
+    mode: validMode,
+    settings: buildMatchSettings(validMode),
+    hostKey: null,
+    hostId: null,
+    players: [],
+    match: null,
+    wakeTimeoutId: null,
+    wakeAt: null,
+  };
 
-      if (room.players.length === 0) {
-        clearAllTimers(room);
-        delete rooms[code];
-        return;
-      }
-
-      if (room.hostId === socketId) updateRoyaleHost(io, room);
-      broadcastRoyaleState(io, room);
-      return;
-    }
-
-    // Active Match -> Forfeit, send Match Over to leaver, stop sending future Match messages
-    if (room.match.phase !== MATCH_PHASES.MATCH_OVER) {
-      player.connected = false;
-      leaveSocketRoom(io, code, socketId);
-
-      if (room.hostId === socketId) updateRoyaleHost(io, room);
-
-      dispatchMatchAction(
-        io,
-        code,
-        room,
-        { type: "Leave", playerKey: player.key },
-        Date.now()
-      );
-
-      player.id = null;
-
-      if (!room.players.some((p) => p.connected)) {
-        clearAllTimers(room);
-        delete rooms[code];
-      }
-      return;
-    }
-
-    // Match Over -> leave cleanly
-    player.connected = false;
-    player.id = null;
-    leaveSocketRoom(io, code, socketId);
-
-    if (!room.players.some((p) => p.connected)) {
-      clearAllTimers(room);
-      delete rooms[code];
-      return;
-    }
-
-    if (room.hostId === socketId) updateRoyaleHost(io, room);
-    broadcastRoyaleState(io, room);
-    return;
-  }
-
-  // DUEL: intentional Leave
-  const role = roleOfSocket(room, socketId);
-  if (!role) return;
-
-  const playerKey = role === "p1" ? room.p1Key : room.p2Key;
-  clearDisconnectTimerClassic(room, role);
-
-  // Active Match -> Forfeit immediately, tell both players Match Over, stop sending to leaver
-  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
-    dispatchMatchAction(
-      io,
-      code,
-      room,
-      { type: "Leave", playerKey },
-      Date.now()
-    );
-    clearAllTimers(room);
-
-    clearDuelSeat(room, role);
-    leaveSocketRoom(io, code, socketId);
-
-    if (!room.p1 && !room.p2) {
-      delete rooms[code];
-    }
-    return;
-  }
-
-  // Match Over -> leave cleanly without disturbing the other player
-  if (room.match && room.match.phase === MATCH_PHASES.MATCH_OVER) {
-    clearDuelSeat(room, role);
-    room.rematch[role] = false;
-    leaveSocketRoom(io, code, socketId);
-
-    if (!room.p1 && !room.p2) {
-      clearAllTimers(room);
-      delete rooms[code];
-    }
-    return;
-  }
-
-  // Lobby (no Match yet) -> not a Forfeit; notify opponent and close room
-  clearDuelSeat(room, role);
-  leaveSocketRoom(io, code, socketId);
-  clearAllTimers(room);
-
-  const opp = opponentSocketId(room, role);
-  if (opp) {
-    io.to(opp).emit("opponent_left");
-    leaveSocketRoom(io, code, opp);
-  }
-  delete rooms[code];
+  return rooms[code];
 };
 
-// Reset Royale to Lobby (Host only)
-const resetRoyaleToLobby = (io, code, room, socketId) => {
-  if (!room || room.mode !== MODES.ROYALE) return;
-  if (room.hostId !== socketId) return;
+const createHostRoom = (io, socket, { mode = MODES.DUEL, name } = {}) => {
+  const validMode = normalizeMode(mode) || MODES.DUEL;
+  const room = createRoom(validMode);
+  const defaultName = validMode === MODES.ROYALE ? "Host" : "Player 1";
+  const host = createPlayerEntry(
+    socket.id,
+    cleanPlayerName(name) || defaultName
+  );
 
-  clearAllTimers(room);
-  room.match = null;
+  room.players.push(host);
+  room.hostKey = host.key;
+  room.hostId = host.id;
 
-  room.players = room.players.filter((p) => p.connected);
-  room.players.forEach((p) => {
-    p.ready = false;
+  socket.join(room.code);
+
+  const eventName = validMode === MODES.ROYALE ? "joined_room" : "room_created";
+  socket.emit(eventName, {
+    code: room.code,
+    mode: room.mode,
+    role: isDuelMode(room.mode) ? "p1" : null,
+    playerKey: host.key,
+    hostKey: room.hostKey,
+    hostId: room.hostId,
+    settings: room.settings,
+    isQuickMatch: room.isQuickMatch,
   });
 
-  broadcastRoyaleState(io, room);
+  broadcastRoomState(io, room);
+  return room;
 };
+
+const createRoyaleRoom = (io, socket, name) =>
+  createHostRoom(io, socket, { mode: MODES.ROYALE, name });
+
+const joinRoomByCode = (io, socket, rawCode, username) => {
+  const room = getRoom(rawCode);
+  if (!room) {
+    socket.emit("error_message", "Room not found!");
+    return false;
+  }
+
+  // Re-ack if already in room
+  const existing = getPlayerById(room, socket.id);
+  if (existing) {
+    socket.join(room.code);
+    socket.emit("joined_room", {
+      code: room.code,
+      mode: room.mode,
+      role: isDuelMode(room.mode) ? roleOfKey(room, existing.key) : null,
+      playerKey: existing.key,
+      hostKey: room.hostKey,
+      hostId: room.hostId,
+      settings: room.settings,
+      isQuickMatch: room.isQuickMatch,
+    });
+    broadcastRoomState(io, room);
+    return true;
+  }
+
+  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+    socket.emit("error_message", "Match already in progress");
+    return false;
+  }
+
+  const connectedPlayers = getConnectedPlayers(room);
+  if (connectedPlayers.length >= room.settings.maxPlayers) {
+    socket.emit("error_message", "Room is full");
+    return false;
+  }
+
+  const player = createPlayerEntry(
+    socket.id,
+    cleanPlayerName(username) || `Player ${room.players.length + 1}`
+  );
+
+  room.players.push(player);
+  socket.join(room.code);
+
+  if (
+    !room.hostKey ||
+    !room.players.some((p) => p.key === room.hostKey && p.connected)
+  ) {
+    assignHost(io, room, player, false);
+  }
+
+  const role = isDuelMode(room.mode) ? roleOfKey(room, player.key) : null;
+  socket.emit("joined_room", {
+    code: room.code,
+    mode: room.mode,
+    role,
+    playerKey: player.key,
+    hostKey: room.hostKey,
+    hostId: room.hostId,
+    settings: room.settings,
+    isQuickMatch: room.isQuickMatch,
+  });
+
+  if (isDuelMode(room.mode) && room.hostId && room.hostId !== socket.id) {
+    io.to(room.hostId).emit("opponent_joined");
+  }
+
+  broadcastRoomState(io, room);
+  return true;
+};
+
+const joinRoyaleByCode = (io, socket, code, _room, username) =>
+  joinRoomByCode(io, socket, code, username);
 
 // -------------------- Match Driver (Duel + Royale) --------------------
 
@@ -328,6 +496,8 @@ const emitDuelMessage = (io, code, room, msg) => {
   }
   if (!target) return;
 
+  const [p1Key, p2Key] = duelOrderKeys(room);
+
   switch (msg.type) {
     case "Countdown":
       target.emit("pre_game", {
@@ -358,8 +528,8 @@ const emitDuelMessage = (io, code, room, msg) => {
         word: msg.payload.word,
         points: msg.payload.points,
         scores: {
-          p1: msg.payload.scores[room.p1Key] ?? 0,
-          p2: msg.payload.scores[room.p2Key] ?? 0,
+          p1: msg.payload.scores[p1Key] ?? 0,
+          p2: msg.payload.scores[p2Key] ?? 0,
         },
         endsAt: msg.payload.endsAt,
       });
@@ -377,7 +547,9 @@ const emitDuelMessage = (io, code, room, msg) => {
       });
       break;
     case "MatchOver":
-      room.rematch = { p1: false, p2: false };
+      room.players.forEach((p) => {
+        p.rematchRequested = false;
+      });
       target.emit("match_over", {
         winnerRole: msg.payload.winnerKey
           ? roleOfKey(room, msg.payload.winnerKey)
@@ -385,8 +557,8 @@ const emitDuelMessage = (io, code, room, msg) => {
         winningWord: msg.payload.winningWord,
         points: msg.payload.points,
         scores: {
-          p1: msg.payload.scores[room.p1Key] ?? 0,
-          p2: msg.payload.scores[room.p2Key] ?? 0,
+          p1: msg.payload.scores[p1Key] ?? 0,
+          p2: msg.payload.scores[p2Key] ?? 0,
         },
         draw: Boolean(msg.payload.draw),
         forfeit: Boolean(msg.payload.forfeit),
@@ -403,7 +575,7 @@ const emitRoyaleMessage = (io, code, room, msg) => {
   if (msg.to === "all") {
     target = io.to(code);
   } else {
-    const sid = royaleSocketIdOfKey(room, msg.to);
+    const sid = socketIdOfKey(room, msg.to);
     if (sid) target = io.to(sid);
   }
   if (!target) return;
@@ -426,12 +598,12 @@ const emitRoyaleMessage = (io, code, room, msg) => {
       target.emit("attempt_failed", {
         text: msg.payload.text,
         reason: msg.payload.reason,
-        playerId: royaleSocketIdOfKey(room, msg.payload.playerKey),
+        playerId: socketIdOfKey(room, msg.payload.playerKey),
       });
       break;
     case "Finish":
       target.emit("royale_submission", {
-        playerId: royaleSocketIdOfKey(room, msg.payload.playerKey),
+        playerId: socketIdOfKey(room, msg.payload.playerKey),
         points: msg.payload.points,
         basePoints: msg.payload.basePoints,
         lengthBonus: msg.payload.lengthBonus,
@@ -450,7 +622,7 @@ const emitRoyaleMessage = (io, code, room, msg) => {
     case "MatchOver": {
       const payload = {
         leaderboard: msg.payload.leaderboard.map((entry) => ({
-          id: royaleSocketIdOfKey(room, entry.playerKey),
+          id: socketIdOfKey(room, entry.playerKey),
           key: entry.playerKey,
           name: entry.name,
           score: entry.score,
@@ -466,102 +638,226 @@ const emitRoyaleMessage = (io, code, room, msg) => {
   }
 };
 
-const applyMatchResult = (io, code, room, { match, effects }) => {
+const applyMatchResult = (
+  io,
+  code,
+  room,
+  { match, effects },
+  { broadcast = true } = {}
+) => {
   room.match = match;
-  const isRoyale = room.mode === MODES.ROYALE;
+  const isDuel = isDuelMode(room.mode);
   for (const msg of effects.messages) {
-    if (isRoyale) emitRoyaleMessage(io, code, room, msg);
-    else emitDuelMessage(io, code, room, msg);
+    if (isDuel) emitDuelMessage(io, code, room, msg);
+    else emitRoyaleMessage(io, code, room, msg);
   }
-  if (isRoyale && effects.messages.some((m) => m.type !== "AttemptFailed")) {
-    broadcastRoyaleState(io, room);
+  if (broadcast && effects.messages.some((m) => m.type !== "AttemptFailed")) {
+    broadcastRoomState(io, room);
   }
   scheduleWake(io, code, room, effects.wakeAt);
 };
 
-const dispatchMatchAction = (io, code, room, action, now = Date.now()) => {
+const dispatchMatchAction = (
+  io,
+  code,
+  room,
+  action,
+  now = Date.now(),
+  options
+) => {
   if (!room || !room.match) return;
   const result = act(room.match, action, now);
-  applyMatchResult(io, code, room, result);
+  applyMatchResult(io, code, room, result, options);
 };
 
-const duelScores = (room) => {
-  if (!room.match) return { p1: 0, p2: 0 };
-  const p1 = room.match.players.find((p) => p.key === room.p1Key);
-  const p2 = room.match.players.find((p) => p.key === room.p2Key);
-  return { p1: p1 ? p1.score : 0, p2: p2 ? p2.score : 0 };
-};
+// -------------------- Host Room Settings & Start --------------------
 
-// -------------------- Royale Room Actions --------------------
+const updateRoomSettings = (
+  io,
+  _code,
+  room,
+  requesterId,
+  { mode, settings } = {}
+) => {
+  if (!room || room.isQuickMatch) return false;
 
-const createRoyaleRoom = (io, socket) => {
-  const room = createRoom(MODES.ROYALE);
-
-  const host = {
-    id: socket.id,
-    key: randId(18),
-    name: "Host",
-    connected: true,
-    ready: false,
-  };
-
-  room.players.push(host);
-  room.hostId = host.id;
-
-  socket.join(room.code);
-
-  socket.emit("joined_room", {
-    code: room.code,
-    mode: MODES.ROYALE,
-    playerKey: host.key,
-    hostId: room.hostId,
-  });
-
-  broadcastRoyaleState(io, room);
-  return room;
-};
-
-const setRoyalePlayerName = (io, room, playerKey, name) => {
-  if (!room || room.mode !== MODES.ROYALE || room.match) return;
-  const p = room.players.find((x) => x.key === playerKey);
-  if (!p) return;
-
-  p.name = name;
-  broadcastRoyaleState(io, room);
-};
-
-const startRoyaleGame = (io, code, room, requesterId = null, config = {}) => {
-  if (!room || room.mode !== MODES.ROYALE) return;
-  if (computePhase(room) !== PHASES.LOBBY) return;
-
-  if (requesterId && room.hostId && requesterId !== room.hostId) return;
-
-  const settings = buildMatchSettings(MODES.ROYALE, {
-    rounds: config?.totalRounds,
-  });
-
-  const connectedPlayers = room.players.filter((p) => p.connected);
-  if (connectedPlayers.length < settings.minPlayers) {
+  if (!requesterId || room.hostId !== requesterId) {
     if (requesterId) {
       io.to(requesterId).emit(
         "error_message",
-        `Need at least ${settings.minPlayers} players!`
+        "Only the host can change match settings"
       );
     }
-    return;
+    return false;
   }
 
+  if (computePhase(room) !== PHASES.LOBBY) {
+    io.to(requesterId).emit(
+      "error_message",
+      "Cannot change settings during a match"
+    );
+    return false;
+  }
+
+  let targetMode = room.mode;
+  if (mode !== undefined) {
+    const normalized = normalizeMode(mode);
+    if (!normalized || !DEFAULT_MATCH_SETTINGS[normalized]) {
+      io.to(requesterId).emit("error_message", "Unknown mode");
+      return false;
+    }
+    targetMode = normalized;
+  }
+
+  const connectedPlayers = getConnectedPlayers(room);
+  const targetDefaults = DEFAULT_MATCH_SETTINGS[targetMode];
+  if (connectedPlayers.length > targetDefaults.maxPlayers) {
+    io.to(requesterId).emit("error_message", "Too many players for Duel");
+    return false;
+  }
+
+  const modeChanged = targetMode !== room.mode;
+  const baseOverrides = modeChanged ? {} : { ...room.settings };
+  if (settings && typeof settings === "object") {
+    for (const [key, value] of Object.entries(settings)) {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        baseOverrides[key] = value;
+      }
+    }
+  }
+
+  room.mode = targetMode;
+  room.settings = buildMatchSettings(targetMode, baseOverrides);
+  broadcastRoomState(io, room);
+  return true;
+};
+
+const startMatch = (io, code, room, requesterId, overrides = {}) => {
+  if (!room || room.isQuickMatch) return false;
+  if (computePhase(room) !== PHASES.LOBBY) return false;
+
+  if (!requesterId || room.hostId !== requesterId) {
+    if (requesterId) {
+      io.to(requesterId).emit(
+        "error_message",
+        "Only the host can start the match"
+      );
+    }
+    return false;
+  }
+
+  let settings = room.settings;
+  if (
+    overrides &&
+    typeof overrides === "object" &&
+    Object.keys(overrides).length > 0
+  ) {
+    const merged = { ...room.settings };
+    if ("totalRounds" in overrides && !("rounds" in overrides)) {
+      if (
+        typeof overrides.totalRounds === "number" &&
+        Number.isFinite(overrides.totalRounds)
+      ) {
+        merged.rounds = overrides.totalRounds;
+      }
+    }
+    for (const [key, value] of Object.entries(overrides)) {
+      if (key === "totalRounds") continue;
+      if (typeof value === "number" && Number.isFinite(value)) {
+        merged[key] = value;
+      }
+    }
+    settings = buildMatchSettings(room.mode, merged);
+  }
+
+  const connectedPlayers = getConnectedPlayers(room);
+  if (connectedPlayers.length < settings.minPlayers) {
+    io.to(requesterId).emit(
+      "error_message",
+      `Need at least ${settings.minPlayers} players!`
+    );
+    return false;
+  }
+
+  if (connectedPlayers.length > settings.maxPlayers) {
+    io.to(requesterId).emit("error_message", "Too many players for Duel");
+    return false;
+  }
+
+  room.settings = settings;
   room.players.forEach((p) => {
     p.ready = false;
+    p.rematchRequested = false;
   });
 
+  const matchMode = isDuelMode(room.mode)
+    ? MATCH_MODES.DUEL
+    : MATCH_MODES.ROYALE;
   const players = connectedPlayers.map((p) => ({
     key: p.key,
     name: p.name,
   }));
 
-  const result = createMatch(MATCH_MODES.ROYALE, settings, players, Date.now());
+  const result = createMatch(matchMode, settings, players, Date.now());
   applyMatchResult(io, code, room, result);
+  return true;
+};
+
+const startRoyaleGame = (io, code, room, requesterId = null, config = {}) => {
+  const overrides =
+    config && config.totalRounds !== undefined
+      ? { totalRounds: config.totalRounds }
+      : {};
+  return startMatch(io, code, room, requesterId, overrides);
+};
+
+// -------------------- Player Actions --------------------
+
+const setPlayerName = (io, room, playerKey, name) => {
+  if (!room || room.match) return;
+  const clean = cleanPlayerName(name);
+  if (!clean) return;
+  const p = getPlayerByKey(room, playerKey);
+  if (!p) return;
+
+  p.name = clean;
+  broadcastRoomState(io, room);
+};
+
+const setRoyalePlayerName = setPlayerName;
+
+const setPlayerReady = (io, _code, room, roleOrKey) => {
+  if (!room || room.match) return;
+  const player =
+    roleOrKey === "p1" || roleOrKey === "p2"
+      ? getPlayerByKey(room, keyOfRole(room, roleOrKey))
+      : getPlayerByKey(room, roleOrKey);
+  if (!player) return;
+
+  player.ready = true;
+  broadcastRoomState(io, room);
+};
+
+const submitDuelLetter = (io, code, room, playerKey, letter) => {
+  if (!room || !isDuelMode(room.mode) || !room.match) return;
+  dispatchMatchAction(
+    io,
+    code,
+    room,
+    { type: "Pick", playerKey, letter },
+    Date.now()
+  );
+};
+
+const submitDuelWord = (io, code, room, playerKey, word) => {
+  if (!room || !isDuelMode(room.mode) || !room.match) return;
+  dispatchMatchAction(
+    io,
+    code,
+    room,
+    { type: "Attempt", playerKey, word },
+    Date.now()
+  );
 };
 
 const submitRoyaleWord = (io, code, room, playerKey, word) => {
@@ -575,303 +871,197 @@ const submitRoyaleWord = (io, code, room, playerKey, word) => {
   );
 };
 
-// -------------------- Room Creation --------------------
+const handleRematchRequest = (io, code, room, roleOrKey) => {
+  if (!room || !isDuelMode(room.mode)) return;
+  const connected = getConnectedPlayers(room);
+  if (connected.length < room.settings.minPlayers) return;
 
-const createRoom = (mode = MODES?.CLASSIC ?? "classic") => {
-  const code = generateRoomCode(rooms);
+  const player =
+    roleOrKey === "p1" || roleOrKey === "p2"
+      ? getPlayerByKey(room, keyOfRole(room, roleOrKey))
+      : getPlayerByKey(room, roleOrKey);
+  if (!player) return;
 
-  if (mode === MODES.ROYALE) {
-    rooms[code] = {
-      code,
-      mode,
-      match: null,
-      wakeTimeoutId: null,
-      wakeAt: null,
-      players: [], // { id, key, name, connected, ready }
-      hostId: null,
-    };
-    return rooms[code];
-  }
+  player.rematchRequested = true;
+  const rematch = duelRematch(room);
+  io.to(code).emit("rematch_status", rematch);
 
-  // Duel (1v1)
-  rooms[code] = {
-    code,
-    mode,
-    match: null,
-    wakeTimeoutId: null,
-    wakeAt: null,
-
-    // Players
-    p1: null,
-    p2: null,
-    p1Key: "p1_" + randId(18),
-    p2Key: null,
-    p1Name: "Player 1",
-    p2Name: "Player 2",
-
-    // Ready / Rematch (Room-level)
-    p1Ready: false,
-    p2Ready: false,
-    rematch: { p1: false, p2: false },
-
-    // Disconnect grace
-    p1DisconnectTimeoutId: null,
-    p2DisconnectTimeoutId: null,
-  };
-
-  return rooms[code];
-};
-
-// -------------------- Duel Room Actions --------------------
-
-const setPlayerReady = (io, code, room, role) => {
-  if (!room) return;
-  if (room.mode === MODES.ROYALE) return;
-
-  if (role === "p1") room.p1Ready = true;
-  else room.p2Ready = true;
-
-  io.to(code).emit("ready_status", { p1: room.p1Ready, p2: room.p2Ready });
-
-  if (room.p1Ready && room.p2Ready && !room.match) {
-    const settings = buildMatchSettings(MODES.DUEL);
-    const players = [
-      { key: room.p1Key, name: room.p1Name },
-      { key: room.p2Key, name: room.p2Name },
-    ];
-    const result = createMatch(MATCH_MODES.DUEL, settings, players, Date.now());
-    applyMatchResult(io, code, room, result);
-  }
-};
-
-const submitDuelLetter = (io, code, room, playerKey, letter) => {
-  if (!room || room.mode === MODES.ROYALE || !room.match) return;
-  dispatchMatchAction(
-    io,
-    code,
-    room,
-    { type: "Pick", playerKey, letter },
-    Date.now()
-  );
-};
-
-const submitDuelWord = (io, code, room, playerKey, word) => {
-  if (!room || room.mode === MODES.ROYALE || !room.match) return;
-  dispatchMatchAction(
-    io,
-    code,
-    room,
-    { type: "Attempt", playerKey, word },
-    Date.now()
-  );
-};
-
-const handleRematchRequest = (io, code, room, role) => {
-  if (!room) return;
-  if (room.mode === MODES.ROYALE) return;
-  if (!room.p1 || !room.p2) return;
-
-  room.rematch[role] = true;
-  io.to(code).emit("rematch_status", {
-    p1: room.rematch.p1,
-    p2: room.rematch.p2,
-  });
-
-  if (room.rematch.p1 && room.rematch.p2) {
+  if (rematch.p1 && rematch.p2) {
     clearAllTimers(room);
     room.match = null;
-    room.rematch = { p1: false, p2: false };
-    room.p1Ready = false;
-    room.p2Ready = false;
+    room.players.forEach((p) => {
+      p.rematchRequested = false;
+      p.ready = false;
+      p.inLobby = true;
+    });
 
     io.to(code).emit("rematch_started", { scores: { p1: 0, p2: 0 } });
     io.to(code).emit("ready_status", { p1: false, p2: false });
+    broadcastRoomState(io, room);
   }
 };
 
-// -------------------- Disconnect/Rejoin --------------------
+// Reset Room to Lobby (Host only — retained for Royale until #12 replaces with return_to_lobby)
+const resetRoomToLobby = (io, _code, room, socketId) => {
+  if (!room || room.hostId !== socketId) return;
 
-const handleDisconnect = (io, code, room, socketId) => {
+  clearAllTimers(room);
+  room.match = null;
+  room.players = room.players.filter((p) => p.connected);
+  room.players.forEach((p) => {
+    p.ready = false;
+    p.rematchRequested = false;
+    p.inLobby = true;
+  });
+
+  transferHostIfNeeded(io, room);
+  broadcastRoomState(io, room);
+};
+
+const resetRoyaleToLobby = resetRoomToLobby;
+
+// -------------------- Leave / Disconnect / Rejoin --------------------
+
+const handleLeaveRoom = (io, code, room, socketId) => {
   if (!room) return;
+  const player = getPlayerById(room, socketId);
+  if (!player) return;
 
-  // ---------------- ROYALE ----------------
-  if (room.mode === MODES.ROYALE) {
-    const p = room.players.find((x) => x.id === socketId);
-    if (!p) return;
+  // Lobby (no Match yet) -> remove immediately, keep Room alive while anyone remains
+  if (!room.match) {
+    room.players = room.players.filter((p) => p.id !== socketId);
+    leaveSocketRoom(io, code, socketId);
 
-    p.connected = false;
-
-    // Lobby: remove immediately
-    if (!room.match) {
-      room.players = room.players.filter((x) => x.id !== socketId);
-
-      if (room.players.length === 0) {
-        clearAllTimers(room);
-        delete rooms[code];
-        return;
-      }
-
-      if (room.hostId === socketId) updateRoyaleHost(io, room);
-      broadcastRoyaleState(io, room);
-      return;
-    }
-
-    if (room.hostId === socketId) updateRoyaleHost(io, room);
-
-    // Discard Room immediately if nobody is connected
-    if (!room.players.some((x) => x.connected)) {
+    if (room.players.length === 0) {
       clearAllTimers(room);
       delete rooms[code];
       return;
     }
 
-    // Active Match: dispatch Drop (15s grace managed by Match module)
-    if (room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+    transferHostIfNeeded(io, room);
+    broadcastRoomState(io, room);
+    return;
+  }
+
+  // Active Match -> Forfeit, send Match Over to leaver, stop sending future Match messages
+  if (room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+    player.connected = false;
+
+    if (isDuelMode(room.mode)) {
       dispatchMatchAction(
         io,
         code,
         room,
-        { type: "Drop", playerKey: p.key },
-        Date.now()
+        { type: "Leave", playerKey: player.key },
+        Date.now(),
+        { broadcast: false }
       );
+      clearAllTimers(room);
+      player.id = null;
+      leaveSocketRoom(io, code, socketId);
+
+      if (!room.players.some((p) => p.connected)) {
+        delete rooms[code];
+        return;
+      }
+
+      transferHostIfNeeded(io, room);
+      broadcastRoomState(io, room);
+      return;
     }
-    broadcastRoyaleState(io, room);
+
+    // Royale active Match leave
+    leaveSocketRoom(io, code, socketId);
+    transferHostIfNeeded(io, room);
+
+    dispatchMatchAction(
+      io,
+      code,
+      room,
+      { type: "Leave", playerKey: player.key },
+      Date.now()
+    );
+
+    player.id = null;
+
+    if (!room.players.some((p) => p.connected)) {
+      clearAllTimers(room);
+      delete rooms[code];
+    }
     return;
   }
 
-  // ---------------- CLASSIC (1v1) ----------------
-  const role = roleOfSocket(room, socketId);
-  if (!role) return;
-  clearDuelSeat(room, role);
+  // Match Over -> leave cleanly without disturbing remaining players
+  player.connected = false;
+  player.id = null;
+  player.ready = false;
+  player.rematchRequested = false;
+  leaveSocketRoom(io, code, socketId);
 
-  if (computePhase(room) === PHASES.LOBBY) {
-    io.to(code).emit("ready_status", { p1: room.p1Ready, p2: room.p2Ready });
-  }
-
-  if (!room.p1 && !room.p2) {
+  if (!room.players.some((p) => p.connected)) {
     clearAllTimers(room);
     delete rooms[code];
     return;
   }
 
-  clearDisconnectTimerClassic(room, role);
-
-  // Active Match -> pause via Match module instead of separate disconnect timer
-  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
-    const playerKey = role === "p1" ? room.p1Key : room.p2Key;
-    dispatchMatchAction(
-      io,
-      code,
-      room,
-      { type: "Drop", playerKey },
-      Date.now()
-    );
-    return;
-  }
-
-  const opp = opponentSocketId(room, role);
-  if (opp) io.to(opp).emit("opponent_left");
-
-  const timerId = setTimeout(() => {
-    const still = rooms[code];
-    if (!still) return;
-
-    if ((role === "p1" && !still.p1) || (role === "p2" && !still.p2)) {
-      clearAllTimers(still);
-      delete rooms[code];
-    }
-  }, REJOIN_GRACE_MS);
-
-  if (role === "p1") room.p1DisconnectTimeoutId = timerId;
-  else room.p2DisconnectTimeoutId = timerId;
+  transferHostIfNeeded(io, room);
+  broadcastRoomState(io, room);
 };
 
-const handleRejoin = (io, socket, code, room, role) => {
+const handleDisconnect = (io, code, room, socketId) => {
   if (!room) return;
-  if (room.mode === MODES.ROYALE) return;
+  const player = getPlayerById(room, socketId);
+  if (!player) return;
 
-  const m = room.match;
-  const playerKey = role === "p1" ? room.p1Key : room.p2Key;
-  if (m && m.players.some((p) => p.key === playerKey && p.forfeited)) {
-    socket.leave(code);
-    socket.emit("rejoin_failed", "You forfeited this match");
+  player.connected = false;
+  player.ready = false;
+
+  // Lobby: remove immediately
+  if (!room.match) {
+    room.players = room.players.filter((p) => p.id !== socketId);
+
+    if (room.players.length === 0) {
+      clearAllTimers(room);
+      delete rooms[code];
+      return;
+    }
+
+    transferHostIfNeeded(io, room);
+    broadcastRoomState(io, room);
     return;
   }
 
-  if (role === "p1") room.p1 = socket.id;
-  else room.p2 = socket.id;
+  transferHostIfNeeded(io, room);
 
-  clearDisconnectTimerClassic(room, role);
+  // Discard Room immediately if nobody is connected
+  if (!room.players.some((p) => p.connected)) {
+    clearAllTimers(room);
+    delete rooms[code];
+    return;
+  }
 
-  socket.emit("rejoined_room", {
-    code,
-    role,
-    playerKey,
-  });
-
-  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+  // Active Match: dispatch Drop (15s grace managed by Match module for both Duel & Royale)
+  if (room.match.phase !== MATCH_PHASES.MATCH_OVER) {
     dispatchMatchAction(
       io,
       code,
       room,
-      { type: "Rejoin", playerKey },
+      { type: "Drop", playerKey: player.key },
       Date.now()
     );
+    return;
   }
 
-  const updatedMatch = room.match;
-  const phase = computePhase(room);
-  const myPlayer = updatedMatch
-    ? updatedMatch.players.find((p) => p.key === playerKey)
-    : null;
-
-  socket.emit("sync_state", {
-    code,
-    role,
-    phase,
-    settings: updatedMatch ? updatedMatch.settings : null,
-    names: { p1: room.p1Name, p2: room.p2Name },
-    scores: duelScores(room),
-    matchOver: phase === PHASES.GAME_OVER,
-    winnerRole:
-      updatedMatch && updatedMatch.winner
-        ? roleOfKey(room, updatedMatch.winner)
-        : null,
-    forfeit: updatedMatch
-      ? updatedMatch.players.some((p) => p.forfeited)
-      : false,
-    winningWord: updatedMatch ? updatedMatch.winningWord || "" : "",
-    winningPoints: updatedMatch ? updatedMatch.winningPoints : null,
-    draw: Boolean(updatedMatch && updatedMatch.draw),
-    ready: { p1: room.p1Ready, p2: room.p2Ready },
-    preEndsAt: phase === PHASES.PRE ? updatedMatch.phaseEndsAt : null,
-    pickEndsAt: phase === PHASES.PICKING ? updatedMatch.phaseEndsAt : null,
-    roundEndsAt: phase === PHASES.RACING ? updatedMatch.phaseEndsAt : null,
-    resultEndsAt:
-      phase === PHASES.ROUND_RESULT ? updatedMatch.phaseEndsAt : null,
-    roundResult:
-      phase === PHASES.ROUND_RESULT
-        ? {
-            winnerRole: updatedMatch.roundWinnerKey
-              ? roleOfKey(room, updatedMatch.roundWinnerKey)
-              : null,
-            word: updatedMatch.roundWinningWord,
-            points: updatedMatch.roundWinnerPoints,
-          }
-        : null,
-    paused: Boolean(updatedMatch && updatedMatch.paused),
-    pausedRemainingMs: updatedMatch ? updatedMatch.pausedRemainingMs : null,
-    lockedLetter: myPlayer ? myPlayer.pickedLetter : null,
-    letters: updatedMatch ? updatedMatch.letterPair : [],
-    rematch: { p1: room.rematch.p1, p2: room.rematch.p2 },
-  });
+  broadcastRoomState(io, room);
 };
 
-// Royale rejoin (by playerKey)
-const handleRoyaleRejoin = (io, socket, code, room, playerKey) => {
-  if (!room || room.mode !== MODES.ROYALE) return;
-
-  const player = room.players.find((p) => p.key === playerKey);
+const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
+  if (!room) return;
+  const resolvedKey =
+    playerKeyOrRole === "p1" || playerKeyOrRole === "p2"
+      ? keyOfRole(room, playerKeyOrRole)
+      : playerKeyOrRole;
+  const player = getPlayerByKey(room, resolvedKey);
   if (!player) {
     socket.leave(code);
     socket.emit("rejoin_failed", "Invalid session");
@@ -879,63 +1069,71 @@ const handleRoyaleRejoin = (io, socket, code, room, playerKey) => {
   }
 
   if (room.match) {
-    const result = act(
-      room.match,
-      { type: "Rejoin", playerKey: player.key },
-      Date.now()
-    );
-    const updatedPlayer = result.match.players.find(
-      (mp) => mp.key === player.key
-    );
-    if (!updatedPlayer || updatedPlayer.forfeited) {
-      applyMatchResult(io, code, room, result);
+    if (room.match.players.some((p) => p.key === player.key && p.forfeited)) {
       socket.leave(code);
       socket.emit("rejoin_failed", "You forfeited this match");
       return;
     }
 
-    player.id = socket.id;
-    player.connected = true;
-    socket.join(room.code);
+    if (room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+      const result = act(
+        room.match,
+        { type: "Rejoin", playerKey: player.key },
+        Date.now()
+      );
+      const updatedPlayer = result.match.players.find(
+        (mp) => mp.key === player.key
+      );
+      if (!updatedPlayer || updatedPlayer.forfeited) {
+        applyMatchResult(io, code, room, result);
+        socket.leave(code);
+        socket.emit("rejoin_failed", "You forfeited this match");
+        return;
+      }
 
-    if (
-      !room.hostId ||
-      !room.players.some((p) => p.id === room.hostId && p.connected)
-    ) {
-      updateRoyaleHost(io, room);
+      player.id = socket.id;
+      player.connected = true;
+      socket.join(room.code);
+      transferHostIfNeeded(io, room);
+
+      socket.emit("rejoined_room", {
+        code: room.code,
+        mode: room.mode,
+        role: isDuelMode(room.mode) ? roleOfKey(room, player.key) : null,
+        playerKey: player.key,
+        hostKey: room.hostKey,
+        hostId: room.hostId,
+        settings: room.match.settings,
+        isQuickMatch: room.isQuickMatch,
+      });
+
+      applyMatchResult(io, code, room, result);
+      socket.emit("sync_state", buildSyncStatePayload(room, player));
+      return;
     }
-
-    socket.emit("rejoined_room", {
-      code: room.code,
-      mode: MODES.ROYALE,
-      playerKey: player.key,
-      hostId: room.hostId,
-    });
-
-    applyMatchResult(io, code, room, result);
-    return;
   }
 
   player.id = socket.id;
   player.connected = true;
   socket.join(room.code);
-
-  if (
-    !room.hostId ||
-    !room.players.some((p) => p.id === room.hostId && p.connected)
-  ) {
-    updateRoyaleHost(io, room);
-  }
+  transferHostIfNeeded(io, room);
 
   socket.emit("rejoined_room", {
     code: room.code,
-    mode: MODES.ROYALE,
+    mode: room.mode,
+    role: isDuelMode(room.mode) ? roleOfKey(room, player.key) : null,
     playerKey: player.key,
+    hostKey: room.hostKey,
     hostId: room.hostId,
+    settings: room.match ? room.match.settings : room.settings,
+    isQuickMatch: room.isQuickMatch,
   });
 
-  broadcastRoyaleState(io, room);
+  socket.emit("sync_state", buildSyncStatePayload(room, player));
+  broadcastRoomState(io, room);
 };
+
+const handleRoyaleRejoin = handleRejoin;
 
 // -------------------- 1v1 Queue + Accept/Decline Match --------------------
 
@@ -1037,139 +1235,59 @@ const handleMatchTimeout = (io, matchId) => {
 };
 
 const finalizeMatch = (io, m) => {
-  const room = createRoom(MODES.CLASSIC);
+  const room = createRoom(MODES.DUEL);
+  const p1 = createPlayerEntry(m.p1.id, "Player 1");
+  const p2 = createPlayerEntry(m.p2.id, "Player 2");
 
-  room.p1 = m.p1.id;
-  room.p2 = m.p2.id;
-  room.p2Key = "p2_" + randId(18);
+  room.players.push(p1, p2);
+  room.hostKey = p1.key;
+  room.hostId = p1.id;
 
   m.p1.join(room.code);
   m.p2.join(room.code);
 
   m.p1.emit("room_created", {
     code: room.code,
+    mode: room.mode,
     role: "p1",
-    playerKey: room.p1Key,
+    playerKey: p1.key,
+    hostKey: room.hostKey,
+    hostId: room.hostId,
+    settings: room.settings,
+    isQuickMatch: room.isQuickMatch,
   });
   m.p2.emit("joined_room", {
     code: room.code,
+    mode: room.mode,
     role: "p2",
-    playerKey: room.p2Key,
+    playerKey: p2.key,
+    hostKey: room.hostKey,
+    hostId: room.hostId,
+    settings: room.settings,
+    isQuickMatch: room.isQuickMatch,
   });
 
-  io.to(room.code).emit("names_update", { p1: room.p1Name, p2: room.p2Name });
-  io.to(room.code).emit("ready_status", { p1: false, p2: false });
+  broadcastRoomState(io, room);
 };
 
-// -------------------- Royale Join --------------------
+// -------------------- Royale Join (removed in #14) --------------------
 
 const joinRoyale = (io, socket, username) => {
   const maxPlayers = DEFAULT_MATCH_SETTINGS[MODES.ROYALE].maxPlayers;
 
-  // Find open royale lobby
   let room = Object.values(rooms).find(
     (r) =>
       r.mode === MODES.ROYALE &&
-      r.players.length < maxPlayers &&
+      getConnectedPlayers(r).length < maxPlayers &&
       computePhase(r) === PHASES.LOBBY
   );
 
   if (!room) {
-    room = createRoom(MODES.ROYALE);
-  }
-
-  // FIX: Check for duplicates before adding!
-  const existingPlayer = room.players.find((p) => p.id === socket.id);
-  if (existingPlayer) {
-    // Player already in room, just re-emit joined event so client knows it worked
-    socket.emit("joined_room", {
-      code: room.code,
-      mode: MODES.ROYALE,
-      playerKey: existingPlayer.key,
-      hostId: room.hostId,
-    });
-    // Sync state
-    broadcastRoyaleState(io, room);
+    createHostRoom(io, socket, { mode: MODES.ROYALE, name: username });
     return;
   }
 
-  const player = {
-    id: socket.id,
-    key: randId(18),
-    name: username || `Player ${room.players.length + 1}`,
-    connected: true,
-    ready: false,
-  };
-
-  room.players.push(player);
-  socket.join(room.code);
-
-  if (room.players.length === 1) {
-    room.hostId = player.id;
-  }
-
-  socket.emit("joined_room", {
-    code: room.code,
-    mode: MODES.ROYALE,
-    playerKey: player.key,
-    hostId: room.hostId,
-  });
-
-  broadcastRoyaleState(io, room);
-};
-
-const joinRoyaleByCode = (io, socket, code, room, username) => {
-  if (!room || room.mode !== MODES.ROYALE) return;
-
-  // Check for duplicates
-  const existingPlayer = room.players.find((p) => p.id === socket.id);
-  if (existingPlayer) {
-    socket.join(code);
-    socket.emit("joined_room", {
-      code: room.code,
-      mode: MODES.ROYALE,
-      playerKey: existingPlayer.key,
-      hostId: room.hostId,
-    });
-    broadcastRoyaleState(io, room);
-    return;
-  }
-
-  if (computePhase(room) !== PHASES.LOBBY) {
-    socket.emit("error_message", "Match already in progress");
-    return;
-  }
-
-  if (room.players.length >= DEFAULT_MATCH_SETTINGS[MODES.ROYALE].maxPlayers) {
-    socket.emit("error_message", "Room is full");
-    return;
-  }
-
-  // Create player
-  const player = {
-    id: socket.id,
-    key: randId(18),
-    name: username || `Player ${room.players.length + 1}`,
-    connected: true,
-    ready: false,
-  };
-
-  room.players.push(player);
-  socket.join(room.code);
-
-  // If room had no host (or host left), assign this person
-  if (!room.hostId) {
-    room.hostId = player.id;
-  }
-
-  socket.emit("joined_room", {
-    code: room.code,
-    mode: MODES.ROYALE,
-    playerKey: player.key,
-    hostId: room.hostId,
-  });
-
-  broadcastRoyaleState(io, room);
+  joinRoomByCode(io, socket, room.code, username);
 };
 
 // -------------------- Exports --------------------
@@ -1181,12 +1299,18 @@ module.exports = {
   // room
   getRoom,
   createRoom,
+  createHostRoom,
+  joinRoomByCode,
   computePhase,
+  updateRoomSettings,
+  startMatch,
 
-  // duel room actions
+  // player actions
+  setPlayerName,
   setPlayerReady,
   submitDuelLetter,
   submitDuelWord,
+  submitRoyaleWord,
   handleRematchRequest,
 
   // 1v1 queue/match
@@ -1195,25 +1319,24 @@ module.exports = {
   handleAcceptMatch,
   handleDeclineMatch,
 
-  // identity helpers (duel)
+  // identity helpers
   roleOfKey,
   roleOfSocket,
   opponentSocketId,
+  keyOfRole,
 
   // lifecycle
   handleDisconnect,
   handleRejoin,
+  handleLeaveRoom,
+  resetRoomToLobby,
 
-  // royale
+  // Royale compatibility aliases
   createRoyaleRoom,
   setRoyalePlayerName,
   joinRoyale,
   startRoyaleGame,
-  submitRoyaleWord,
   handleRoyaleRejoin,
   joinRoyaleByCode,
-
-  // NEW
-  handleLeaveRoom,
   resetRoyaleToLobby,
 };
