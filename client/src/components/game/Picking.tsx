@@ -11,7 +11,12 @@ export function Picking({ state }: { state: GameState }) {
     return () => clearInterval(i);
   }, []);
 
-  const ratio = target && duration ? Math.max(0, Math.min(1, (target - now) / duration)) : 0;
+  const remaining = state.matchPaused
+    ? (state.pausedRemainingMs ?? 0)
+    : target
+      ? target - now
+      : 0;
+  const ratio = duration ? Math.max(0, Math.min(1, remaining / duration)) : 0;
 
   return (
     <div className="w-full h-full flex flex-col items-center pt-8 px-4 transition-colors">

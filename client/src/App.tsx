@@ -69,7 +69,9 @@ export default function App() {
   useEffect(() => {
     const activePhases = ['PRE', 'PICKING', 'RACING'] as const;
     const needsKeyboard =
-      activePhases.includes(state.phase as any) && !isLeaveConfirmOpen;
+      activePhases.includes(state.phase as any) &&
+      !isLeaveConfirmOpen &&
+      !state.matchPaused;
 
     if (needsKeyboard) {
       setGlobalInput('');
@@ -86,7 +88,7 @@ export default function App() {
     } else {
       inputRef.current?.blur();
     }
-  }, [state.phase, isLeaveConfirmOpen]);
+  }, [state.phase, isLeaveConfirmOpen, state.matchPaused]);
 
   const wrap = (fn: () => void) => {
     armAudio();
@@ -95,6 +97,7 @@ export default function App() {
   };
 
   const handleGlobalChange = (val: string) => {
+    if (state.matchPaused) return;
     if (state.phase === 'PICKING') {
       const char = val.slice(-1).toUpperCase();
       if (/^[A-Z]$/.test(char)) {
@@ -113,6 +116,7 @@ export default function App() {
 
   const handleGlobalSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (state.matchPaused) return;
     if (state.phase === 'RACING' && globalInput.trim()) {
       wrap(() => submitWord(globalInput.trim()));
       setGlobalInput('');
@@ -120,7 +124,7 @@ export default function App() {
   };
 
   const ensureFocus = () => {
-    if (isLeaveConfirmOpen) return;
+    if (isLeaveConfirmOpen || state.matchPaused) return;
     if (['PRE', 'PICKING', 'RACING'].includes(state.phase)) {
       inputRef.current?.focus();
     }
@@ -177,7 +181,7 @@ export default function App() {
           // --- FIX: Force Focus on Blur during game ---
           onBlur={() => {
              const activePhases = ['PRE', 'PICKING', 'RACING'];
-             if (activePhases.includes(state.phase) && !isLeaveConfirmOpen) {
+             if (activePhases.includes(state.phase) && !isLeaveConfirmOpen && !state.matchPaused) {
                 setTimeout(() => inputRef.current?.focus(), 0);
              }
           }}
@@ -227,6 +231,18 @@ export default function App() {
             sfxMuted={audioProps.sfxMuted}
             musicMuted={audioProps.musicMuted}
           />
+        </div>
+      )}
+
+      {state.matchPaused && inActiveMatch && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-0 top-20 z-[105] flex justify-center px-4 pointer-events-none"
+        >
+          <div className="rounded-xl bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 px-5 py-2.5 text-sm font-bold shadow-lg">
+            Opponent reconnecting...
+          </div>
         </div>
       )}
 

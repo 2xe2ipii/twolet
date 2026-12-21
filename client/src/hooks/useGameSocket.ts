@@ -39,6 +39,8 @@ export function useGameSocket(
     matchWord: '',
     matchWinnerRole: null,
     matchForfeit: false,
+    matchPaused: false,
+    pausedRemainingMs: null,
     rematchStatus: null,
     pendingMatch: null,
     matchSettings: null,
@@ -87,6 +89,8 @@ export function useGameSocket(
       matchWord: '',
       matchWinnerRole: null,
       matchForfeit: false,
+      matchPaused: false,
+      pausedRemainingMs: null,
       roundResult: null,
       rematchStatus: null,
       pendingMatch: null,
@@ -185,12 +189,14 @@ export function useGameSocket(
   };
 
   const submitLetter = (l: string) => {
+    if (stateRef.current.matchPaused) return;
     const { roomCode, playerKey } = stateRef.current;
     updateState({ lockedLetter: l });
     socket.emit('submit_letter', { roomCode, playerKey, letter: l });
   };
 
   const submitWord = (w: string) => {
+    if (stateRef.current.matchPaused) return;
     const { roomCode, playerKey } = stateRef.current;
     socket.emit('submit_word', { roomCode, playerKey, word: w });
     socket.emit('typing_stop', { roomCode, playerKey });
@@ -277,14 +283,42 @@ export function useGameSocket(
         matchWord: s.winningWord || '',
         matchWinnerRole: s.winnerRole ?? null,
         matchForfeit: Boolean(s.forfeit),
+        matchPaused: Boolean(s.paused),
+        pausedRemainingMs:
+          typeof s.pausedRemainingMs === 'number' ? s.pausedRemainingMs : null,
         readyStatus: s.ready || { p1: false, p2: false },
         preEndsAt: s.preEndsAt,
         pickEndsAt: s.pickEndsAt,
         roundEndsAt: s.roundEndsAt,
         resultEndsAt: s.resultEndsAt,
         activeLetters: s.letters || [],
+        ...(s.lockedLetter !== undefined ? { lockedLetter: s.lockedLetter } : {}),
         rematchStatus: s.rematch
       });
+    });
+
+    socket.on('match_paused', ({ remainingMs }: { remainingMs?: number | null } = {}) => {
+      if (!isInRoom()) return;
+      updateState({
+        matchPaused: true,
+        pausedRemainingMs: typeof remainingMs === 'number' ? remainingMs : null,
+        opponentTyping: false
+      });
+    });
+
+    socket.on('match_resumed', ({ phase, endsAt }: { phase?: GameState['phase']; endsAt?: number | null } = {}) => {
+      if (!isInRoom()) return;
+      const resumedPhase = phase ?? stateRef.current.phase;
+      const deadline = typeof endsAt === 'number' ? endsAt : null;
+      const updates: Partial<GameState> = {
+        matchPaused: false,
+        pausedRemainingMs: null
+      };
+      if (resumedPhase === 'PRE') updates.preEndsAt = deadline;
+      else if (resumedPhase === 'PICKING') updates.pickEndsAt = deadline;
+      else if (resumedPhase === 'RACING') updates.roundEndsAt = deadline;
+      else if (resumedPhase === 'ROUND_RESULT') updates.resultEndsAt = deadline;
+      updateState(updates);
     });
 
     socket.on('pre_game', ({ endsAt, settings }: any) => {
@@ -302,6 +336,8 @@ export function useGameSocket(
         matchWord: '',
         matchWinnerRole: null,
         matchForfeit: false,
+        matchPaused: false,
+        pausedRemainingMs: null,
         activeLetters: [],
         lockedLetter: null,
         battleLog: []
@@ -420,6 +456,8 @@ export function useGameSocket(
         matchWord: winningWord || '',
         matchWinnerRole: winnerRole ?? null,
         matchForfeit: Boolean(forfeit),
+        matchPaused: false,
+        pausedRemainingMs: null,
         preEndsAt: null,
         pickEndsAt: null,
         roundEndsAt: null,
@@ -471,6 +509,8 @@ export function useGameSocket(
         matchWord: '',
         matchWinnerRole: null,
         matchForfeit: false,
+        matchPaused: false,
+        pausedRemainingMs: null,
         roundResult: null,
         activeLetters: [],
         lockedLetter: null,
