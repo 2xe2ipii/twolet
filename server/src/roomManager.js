@@ -46,14 +46,6 @@ const clearAllTimers = (room) => {
     room.p1DisconnectTimeoutId = null;
     room.p2DisconnectTimeoutId = null;
   }
-
-  // Royale disconnect timers (optional grace)
-  if (room.mode === MODES?.ROYALE && room.disconnectTimeouts) {
-    for (const k of Object.keys(room.disconnectTimeouts)) {
-      clearTimer(room.disconnectTimeouts[k]);
-    }
-    room.disconnectTimeouts = Object.create(null);
-  }
 };
 
 const clearDisconnectTimerClassic = (room, role) => {
@@ -145,22 +137,85 @@ const broadcastRoyaleState = (io, room) => {
   });
 };
 
+const leaveSocketRoom = (io, code, sid) => {
+  const sock = io.sockets?.sockets?.get(sid);
+  if (sock) sock.leave(code);
+};
+
 // NEW: Explicit Leave Room (button click)
 const handleLeaveRoom = (io, code, room, socketId) => {
   if (!room) return;
 
-  // ROYALE: remove immediately (Royale Match Leave/Forfeit is handled in #8)
+  // ROYALE: Lobby removal, active-Match Forfeit, or Match Over cleanup
   if (room.mode === MODES.ROYALE) {
-    room.players = room.players.filter((p) => p.id !== socketId);
+    const player = room.players.find((p) => p.id === socketId);
+    if (!player) return;
 
-    if (room.players.length === 0) {
+    // Lobby (no Match yet) -> remove immediately
+    if (!room.match) {
+      room.players = room.players.filter((p) => p.id !== socketId);
+      leaveSocketRoom(io, code, socketId);
+
+      if (room.players.length === 0) {
+        clearAllTimers(room);
+        delete rooms[code];
+        return;
+      }
+
+      if (room.hostId === socketId) updateRoyaleHost(io, room);
+      broadcastRoyaleState(io, room);
+      return;
+    }
+
+    // Active Match -> Forfeit, send Match Over to leaver, stop sending future Match messages
+    if (room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+      player.connected = false;
+      leaveSocketRoom(io, code, socketId);
+
+      if (room.hostId === socketId) updateRoyaleHost(io, room);
+
+      dispatchMatchAction(
+        io,
+        code,
+        room,
+        { type: "Leave", playerKey: player.key },
+        Date.now()
+      );
+
+      if (room.match.phase === MATCH_PHASES.MATCH_OVER) {
+        const leaderboard = [...room.match.players]
+          .sort((a, b) => b.score - a.score)
+          .map((mp) => ({
+            id: royaleSocketIdOfKey(room, mp.key),
+            key: mp.key,
+            name: mp.name,
+            score: mp.score,
+          }));
+        io.to(socketId).emit("match_over", { leaderboard, forfeit: true });
+        clearAllTimers(room);
+      }
+
+      player.id = null;
+
+      if (!room.players.some((p) => p.connected)) {
+        clearAllTimers(room);
+        delete rooms[code];
+      }
+      return;
+    }
+
+    // Match Over -> leave cleanly
+    player.connected = false;
+    player.id = null;
+    leaveSocketRoom(io, code, socketId);
+
+    if (!room.players.some((p) => p.connected)) {
       clearAllTimers(room);
       delete rooms[code];
       return;
     }
 
     if (room.hostId === socketId) updateRoyaleHost(io, room);
-
     broadcastRoyaleState(io, room);
     return;
   }
@@ -171,11 +226,6 @@ const handleLeaveRoom = (io, code, room, socketId) => {
 
   const playerKey = role === "p1" ? room.p1Key : room.p2Key;
   clearDisconnectTimerClassic(room, role);
-
-  const leaveSocketRoom = (sid) => {
-    const sock = io.sockets?.sockets?.get(sid);
-    if (sock) sock.leave(code);
-  };
 
   // Active Match -> Forfeit immediately, tell both players Match Over, stop sending to leaver
   if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
@@ -196,7 +246,7 @@ const handleLeaveRoom = (io, code, room, socketId) => {
       room.p2Ready = false;
     }
 
-    leaveSocketRoom(socketId);
+    leaveSocketRoom(io, code, socketId);
 
     if (!room.p1 && !room.p2) {
       delete rooms[code];
@@ -214,7 +264,7 @@ const handleLeaveRoom = (io, code, room, socketId) => {
       room.p2Ready = false;
     }
     room.rematch[role] = false;
-    leaveSocketRoom(socketId);
+    leaveSocketRoom(io, code, socketId);
 
     if (!room.p1 && !room.p2) {
       clearAllTimers(room);
@@ -231,13 +281,13 @@ const handleLeaveRoom = (io, code, room, socketId) => {
     room.p2 = null;
     room.p2Ready = false;
   }
-  leaveSocketRoom(socketId);
+  leaveSocketRoom(io, code, socketId);
   clearAllTimers(room);
 
   const opp = opponentSocketId(room, role);
   if (opp) {
     io.to(opp).emit("opponent_left");
-    leaveSocketRoom(opp);
+    leaveSocketRoom(io, code, opp);
   }
   delete rooms[code];
 };
@@ -250,6 +300,7 @@ const resetRoyaleToLobby = (io, code, room, socketId) => {
   clearAllTimers(room);
   room.match = null;
 
+  room.players = room.players.filter((p) => p.connected);
   room.players.forEach((p) => {
     p.ready = false;
   });
@@ -398,16 +449,21 @@ const emitRoyaleMessage = (io, code, room, msg) => {
         round: msg.payload.round,
       });
       break;
-    case "MatchOver":
-      target.emit("match_over", {
+    case "MatchOver": {
+      const payload = {
         leaderboard: msg.payload.leaderboard.map((entry) => ({
           id: royaleSocketIdOfKey(room, entry.playerKey),
           key: entry.playerKey,
           name: entry.name,
           score: entry.score,
         })),
-      });
+      };
+      if (msg.payload.forfeit) {
+        payload.forfeit = true;
+      }
+      target.emit("match_over", payload);
       break;
+    }
   }
 };
 
@@ -543,7 +599,6 @@ const createRoom = (mode = MODES?.CLASSIC ?? "classic") => {
       wakeAt: null,
       players: [], // { id, key, name, connected, ready }
       hostId: null,
-      disconnectTimeouts: Object.create(null),
     };
     return rooms[code];
   }
@@ -656,10 +711,8 @@ const handleDisconnect = (io, code, room, socketId) => {
 
     p.connected = false;
 
-    if (room.hostId === socketId) updateRoyaleHost(io, room);
-
     // Lobby: remove immediately
-    if (computePhase(room) === PHASES.LOBBY) {
+    if (!room.match) {
       room.players = room.players.filter((x) => x.id !== socketId);
 
       if (room.players.length === 0) {
@@ -668,13 +721,22 @@ const handleDisconnect = (io, code, room, socketId) => {
         return;
       }
 
-      updateRoyaleHost(io, room);
+      if (room.hostId === socketId) updateRoyaleHost(io, room);
       broadcastRoyaleState(io, room);
       return;
     }
 
-    // In-game: keep for leaderboard, mark disconnected in Match
-    if (room.match) {
+    if (room.hostId === socketId) updateRoyaleHost(io, room);
+
+    // Discard Room immediately if nobody is connected
+    if (!room.players.some((x) => x.connected)) {
+      clearAllTimers(room);
+      delete rooms[code];
+      return;
+    }
+
+    // Active Match: dispatch Drop (15s grace managed by Match module)
+    if (room.match.phase !== MATCH_PHASES.MATCH_OVER) {
       dispatchMatchAction(
         io,
         code,
@@ -796,7 +858,20 @@ const handleRoyaleRejoin = (io, socket, code, room, playerKey) => {
 
   const player = room.players.find((p) => p.key === playerKey);
   if (!player) {
+    socket.leave(code);
     socket.emit("rejoin_failed", "Invalid session");
+    return;
+  }
+
+  const now = Date.now();
+  const matchPlayer = room.match?.players.find((mp) => mp.key === playerKey);
+  if (
+    matchPlayer &&
+    (matchPlayer.forfeited ||
+      (matchPlayer.graceEndsAt != null && now >= matchPlayer.graceEndsAt))
+  ) {
+    socket.leave(code);
+    socket.emit("rejoin_failed", "You forfeited this match");
     return;
   }
 
@@ -825,7 +900,7 @@ const handleRoyaleRejoin = (io, socket, code, room, playerKey) => {
       code,
       room,
       { type: "Rejoin", playerKey: player.key },
-      Date.now()
+      now
     );
   } else {
     broadcastRoyaleState(io, room);

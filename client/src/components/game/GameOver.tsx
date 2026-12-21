@@ -42,7 +42,7 @@ export function GameOver({
 
          {/* LEADERBOARD LIST */}
          <div className="w-full max-w-2xl space-y-3">
-            {sorted.map((p) => {
+            {sorted.map((p, idx) => {
                const isMe = p.id === socket.id;
                const displayRank = sorted.findIndex(s => s.score === p.score) + 1;
 
@@ -77,7 +77,7 @@ export function GameOver({
 
                return (
                   <div 
-                    key={p.id} 
+                    key={p.id || `${p.name}-${idx}`} 
                     // REMOVED: scale-[1.02]
                     className={`relative flex items-center justify-between p-4 rounded-2xl border-2 transition-colors duration-300 ${borderColor} ${bgColor} ${isMe ? 'shadow-[0_0_20px_rgba(16,185,129,0.2)] z-10' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}
                   >
@@ -98,17 +98,19 @@ export function GameOver({
          </div>
 
          <div className="mt-12 w-full max-w-sm space-y-3">
-            <button 
-                onClick={onRematch} 
-                disabled={!isHost}
-                className={`w-full py-5 rounded-full font-black text-xl transition shadow-2xl 
-                    ${isHost 
-                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:scale-105 active:scale-95 hover:bg-slate-800 dark:hover:bg-slate-200' 
-                        : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-slate-300 dark:border-slate-700'}
-                `}
-            >
-                {isHost ? 'BACK TO LOBBY' : 'WAITING FOR HOST...'}
-            </button>
+            {!state.matchForfeit && (
+              <button 
+                  onClick={onRematch} 
+                  disabled={!isHost}
+                  className={`w-full py-5 rounded-full font-black text-xl transition shadow-2xl 
+                      ${isHost 
+                          ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:scale-105 active:scale-95 hover:bg-slate-800 dark:hover:bg-slate-200' 
+                          : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-slate-300 dark:border-slate-700'}
+                  `}
+              >
+                  {isHost ? 'BACK TO LOBBY' : 'WAITING FOR HOST...'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onLeaveRoom}

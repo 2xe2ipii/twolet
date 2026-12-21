@@ -137,17 +137,16 @@ export function useGameSocket(
   };
 
   const leaveMatch = () => {
-    const { roomCode, mode, phase } = stateRef.current;
+    const { roomCode, phase } = stateRef.current;
     if (!roomCode) return;
 
-    const inActiveDuel =
-      mode === '1v1' &&
-      (phase === 'PRE' ||
-        phase === 'PICKING' ||
-        phase === 'RACING' ||
-        phase === 'ROUND_RESULT');
+    const inActiveMatch =
+      phase === 'PRE' ||
+      phase === 'PICKING' ||
+      phase === 'RACING' ||
+      phase === 'ROUND_RESULT';
 
-    if (inActiveDuel) {
+    if (inActiveMatch) {
       localStorage.removeItem('wr_session');
       socket.emit('leave_room', { roomCode });
       return;
@@ -380,9 +379,25 @@ export function useGameSocket(
       if (!isInRoom()) return;
       // Royale Match Over
       if (payload && Array.isArray(payload.leaderboard)) {
+        const existingById = new Map(
+          stateRef.current.royalePlayers.map((p) => [p.id, p])
+        );
+        const leaderboardPlayers = payload.leaderboard.map((entry: any) => {
+          const existing = entry.id ? existingById.get(entry.id) : undefined;
+          return {
+            id: entry.id || entry.key || entry.name,
+            name: entry.name,
+            score: entry.score,
+            isHost: payload.forfeit ? false : Boolean(existing?.isHost),
+            connected: existing ? existing.connected : false,
+            ready: false,
+          };
+        });
         updateState({
           mode: 'ROYALE',
           phase: 'GAME_OVER',
+          royalePlayers: leaderboardPlayers,
+          matchForfeit: Boolean(payload.forfeit),
           preEndsAt: null,
           pickEndsAt: null,
           roundEndsAt: null,
@@ -482,6 +497,7 @@ export function useGameSocket(
       updateState({
         mode: 'ROYALE',
         phase: nextPhase,
+        ...(nextPhase === 'LOBBY' ? { matchForfeit: false } : {}),
         matchSettings:
           data.settings !== undefined
             ? data.settings

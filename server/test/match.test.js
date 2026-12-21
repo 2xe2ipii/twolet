@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { MODES } = require("../src/constants");
+const { MODES, REJOIN_GRACE_MS } = require("../src/constants");
 const { buildMatchSettings } = require("../src/matchSettings");
 const { MATCH_MODES, MATCH_PHASES, createMatch, act } = require("../src/match");
 
@@ -1101,5 +1101,275 @@ describe("Match (Royale)", () => {
     const over = act(f1.match, { type: "Wake" }, f1.effects.wakeAt);
 
     assert.equal(over.effects.messages[0].payload.leaderboard[0].name, "Alicia");
+  });
+
+  it("does not pause on Drop, schedules wake at the grace deadline, and ignores Attempts while dropped", () => {
+    const settings = royaleSettings({ rounds: 3 });
+    const { match: mRace, effects: eRace } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      settings
+    );
+    // Race started at t = 3000, ends at t = 23000
+    assert.equal(eRace.wakeAt, 23000);
+
+    // Alice drops at t = 5000 -> grace expires at 5000 + 15000 = 20000 (< 23000)
+    const dropped = act(mRace, { type: "Drop", playerKey: "alice" }, 5000);
+    assert.equal(dropped.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(dropped.effects.messages, []);
+    assert.equal(dropped.effects.wakeAt, 5000 + REJOIN_GRACE_MS);
+
+    // Alice cannot Finish while dropped
+    const blockedAttempt = act(
+      dropped.match,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      6000
+    );
+    assert.equal(blockedAttempt.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(blockedAttempt.effects.messages, []);
+    assert.equal(blockedAttempt.effects.wakeAt, 5000 + REJOIN_GRACE_MS);
+
+    // Other players can still Finish and the Match keeps running (not paused)
+    const bobFinish = act(
+      blockedAttempt.match,
+      { type: "Attempt", playerKey: "bob", word: "sale" },
+      7000
+    );
+    assert.equal(bobFinish.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(bobFinish.effects.messages, [
+      {
+        to: "all",
+        type: "Finish",
+        payload: { playerKey: "bob", points: 10, rank: 1, word: "sale" },
+      },
+    ]);
+    // wakeAt must still be Alice's earlier grace deadline (20000), not pushed back to 23000
+    assert.equal(bobFinish.effects.wakeAt, 5000 + REJOIN_GRACE_MS);
+  });
+
+  it("forfeits a dropped player when their grace expires, keeps their Score on the leaderboard, and blocks Rejoin", () => {
+    const settings = royaleSettings({ rounds: 1 });
+    const { match: mRace } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      settings
+    );
+    // Race ends at 23000. Alice finishes (+10) at 4000, then drops at 5000 (grace -> 20000).
+    const aFinish = act(
+      mRace,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      4000
+    );
+    const aDrop = act(
+      aFinish.match,
+      { type: "Drop", playerKey: "alice" },
+      5000
+    );
+    assert.equal(aDrop.effects.wakeAt, 20000);
+
+    // Early Wake at 19999 does nothing
+    const earlyWake = act(aDrop.match, { type: "Wake" }, 19999);
+    assert.equal(earlyWake.match.phase, MATCH_PHASES.RACE);
+    assert.equal(earlyWake.effects.wakeAt, 20000);
+
+    // Wake at 20000 expires Alice's grace -> Alice forfeits, Match continues (2 players left: bob & cara), wakeAt returns to 23000
+    const expired = act(earlyWake.match, { type: "Wake" }, 20000);
+    assert.equal(expired.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(expired.effects.messages, []);
+    assert.equal(expired.effects.wakeAt, 23000);
+
+    // Forfeited Alice cannot Rejoin
+    const lateRejoin = act(
+      expired.match,
+      { type: "Rejoin", playerKey: "alice" },
+      20500
+    );
+    assert.deepEqual(lateRejoin.effects.messages, []);
+    assert.equal(lateRejoin.effects.wakeAt, 23000);
+
+    // Race ends at 23000 -> Match Over (1 Round) includes Alice's Score of 10 on the leaderboard
+    const over = act(lateRejoin.match, { type: "Wake" }, 23000);
+    assert.equal(over.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(over.effects.wakeAt, null);
+    assert.deepEqual(over.effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          leaderboard: [
+            { playerKey: "alice", name: "Alice", score: 10 },
+            { playerKey: "bob", name: "Bob", score: 0 },
+            { playerKey: "cara", name: "Cara", score: 0 },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("forfeits a Royale player on Leave while the Match carries on, keeping their Score on the leaderboard", () => {
+    const settings = royaleSettings({ rounds: 2 });
+    const { match: mRace } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      settings
+    );
+
+    // Alice finishes (+10), then Leaves -> Match carries on for Bob & Cara; Alice gets MatchOver with leaderboard
+    const aFinish = act(
+      mRace,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      4000
+    );
+    const left = act(
+      aFinish.match,
+      { type: "Leave", playerKey: "alice" },
+      5000
+    );
+    assert.equal(left.match.phase, MATCH_PHASES.RACE);
+    assert.equal(left.effects.wakeAt, 23000);
+    assert.deepEqual(left.effects.messages, [
+      {
+        to: "alice",
+        type: "MatchOver",
+        payload: {
+          leaderboard: [
+            { playerKey: "alice", name: "Alice", score: 10 },
+            { playerKey: "bob", name: "Bob", score: 0 },
+            { playerKey: "cara", name: "Cara", score: 0 },
+          ],
+          forfeit: true,
+        },
+      },
+    ]);
+
+    // Alice cannot Rejoin or Attempt after leaving
+    const rejoin = act(left.match, { type: "Rejoin", playerKey: "alice" }, 5500);
+    assert.deepEqual(rejoin.effects.messages, []);
+    const attempt = act(
+      rejoin.match,
+      { type: "Attempt", playerKey: "alice", word: "same" },
+      5600
+    );
+    assert.deepEqual(attempt.effects.messages, []);
+  });
+
+  it("ends the Round early ignoring Forfeited and dropped players, including when Drop or Leave leaves everyone else Finished", () => {
+    const fourPlayers = [
+      { key: "alice", name: "Alice" },
+      { key: "bob", name: "Bob" },
+      { key: "cara", name: "Cara" },
+      { key: "dan", name: "Dan" },
+    ];
+    const settings = royaleSettings({ rounds: 3 });
+
+    // Case 1: Alice & Bob finish, Cara Leaves (forfeited), Dan Drops -> all remaining connected players (Alice, Bob) have finished -> Round ends early
+    const { match: m1 } = startRoyaleRace("S", "E", fourPlayers, settings);
+    const a1 = act(m1, { type: "Attempt", playerKey: "alice", word: "sale" }, 4000);
+    const b1 = act(a1.match, { type: "Attempt", playerKey: "bob", word: "same" }, 4500);
+    const cLeft = act(b1.match, { type: "Leave", playerKey: "cara" }, 5000);
+    assert.equal(cLeft.match.phase, MATCH_PHASES.RACE); // Dan still connected & unfinished
+
+    const dDrop = act(cLeft.match, { type: "Drop", playerKey: "dan" }, 6000);
+    assert.equal(dDrop.match.phase, MATCH_PHASES.ROUND_RESULT);
+    // RoundResult ends at 6000 + 7000 = 13000 (< Dan's grace at 6000 + 15000 = 21000)
+    assert.equal(dDrop.effects.wakeAt, 13000);
+    assert.deepEqual(dDrop.effects.messages, [
+      {
+        to: "all",
+        type: "RoundResult",
+        payload: {
+          winnerKey: "alice",
+          winnerName: "Alice",
+          word: "sale",
+          endsAt: 13000,
+          round: 1,
+        },
+      },
+    ]);
+
+    // Case 2: Alice & Bob finish, Cara Leaves (still 2 left: Alice & Bob) -> Round ends early on Leave
+    const { match: m2 } = startRoyaleRace("S", "E", threePlayers(), settings);
+    const a2 = act(m2, { type: "Attempt", playerKey: "alice", word: "sale" }, 4000);
+    const b2 = act(a2.match, { type: "Attempt", playerKey: "bob", word: "same" }, 4500);
+    const cLeave = act(b2.match, { type: "Leave", playerKey: "cara" }, 5000);
+    assert.equal(cLeave.match.phase, MATCH_PHASES.ROUND_RESULT);
+    assert.equal(cLeave.effects.wakeAt, 12000);
+    assert.equal(cLeave.effects.messages[0].type, "MatchOver");
+    assert.equal(cLeave.effects.messages[0].to, "cara");
+    assert.equal(cLeave.effects.messages[1].type, "RoundResult");
+    assert.equal(cLeave.effects.messages[1].to, "all");
+  });
+
+  it("goes to Match Over when at most one player remains, waiting out any active grace before deciding", () => {
+    const settings = royaleSettings({ rounds: 3 });
+
+    // Scenario A: 3 players -> Alice scores 10 and Leaves (carries on) -> Bob Leaves -> Match Over with Scores as they stand
+    const { match: m1 } = startRoyaleRace("S", "E", threePlayers(), settings);
+    const a1 = act(m1, { type: "Attempt", playerKey: "alice", word: "sale" }, 4000);
+    const aLeft = act(a1.match, { type: "Leave", playerKey: "alice" }, 5000);
+    assert.equal(aLeft.match.phase, MATCH_PHASES.RACE);
+
+    const bLeft = act(aLeft.match, { type: "Leave", playerKey: "bob" }, 6000);
+    assert.equal(bLeft.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(bLeft.effects.wakeAt, null);
+    assert.deepEqual(bLeft.effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          leaderboard: [
+            { playerKey: "alice", name: "Alice", score: 10 },
+            { playerKey: "bob", name: "Bob", score: 0 },
+            { playerKey: "cara", name: "Cara", score: 0 },
+          ],
+        },
+      },
+    ]);
+
+    // Scenario B: Alice Leaves (2 left), Bob Drops -> Match waits out Bob's grace before deciding
+    const bDrop = act(aLeft.match, { type: "Drop", playerKey: "bob" }, 6000);
+    assert.equal(bDrop.match.phase, MATCH_PHASES.RACE);
+    assert.equal(bDrop.effects.wakeAt, 6000 + REJOIN_GRACE_MS);
+
+    // Subcase B1: Bob rejoins within grace -> Match continues
+    const bRejoin = act(bDrop.match, { type: "Rejoin", playerKey: "bob" }, 10000);
+    assert.equal(bRejoin.match.phase, MATCH_PHASES.RACE);
+    assert.equal(bRejoin.effects.wakeAt, 23000);
+
+    // Subcase B2: Bob's grace expires -> only Cara left -> Match Over with Scores as they stand
+    const bExpired = act(
+      bDrop.match,
+      { type: "Wake" },
+      6000 + REJOIN_GRACE_MS
+    );
+    assert.equal(bExpired.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(bExpired.effects.wakeAt, null);
+    assert.deepEqual(bExpired.effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          leaderboard: [
+            { playerKey: "alice", name: "Alice", score: 10 },
+            { playerKey: "bob", name: "Bob", score: 0 },
+            { playerKey: "cara", name: "Cara", score: 0 },
+          ],
+        },
+      },
+    ]);
+
+    // Subcase B3: Cara Leaves while Bob is in grace -> at most 1 non-forfeited left -> Match Over immediately
+    const cLeftWhileGrace = act(
+      bDrop.match,
+      { type: "Leave", playerKey: "cara" },
+      7000
+    );
+    assert.equal(cLeftWhileGrace.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(cLeftWhileGrace.effects.wakeAt, null);
+    assert.equal(cLeftWhileGrace.effects.messages[0].type, "MatchOver");
+    assert.equal(cLeftWhileGrace.effects.messages[0].to, "all");
   });
 });
