@@ -371,6 +371,18 @@ const emitDuelMessage = (io, code, room, msg) => {
         endsAt: msg.payload.endsAt,
       });
       break;
+    case "Paused":
+      target.emit("match_paused", {
+        graceEndsAt: msg.payload.graceEndsAt,
+        remainingMs: msg.payload.remainingMs,
+      });
+      break;
+    case "Resumed":
+      target.emit("match_resumed", {
+        phase: WIRE_PHASE_BY_MATCH_PHASE[msg.payload.phase] || PHASES.LOBBY,
+        endsAt: msg.payload.endsAt,
+      });
+      break;
     case "MatchOver":
       room.rematch = { p1: false, p2: false };
       target.emit("match_over", {
@@ -821,6 +833,13 @@ const handleDisconnect = (io, code, room, socketId) => {
 
   clearDisconnectTimerClassic(room, role);
 
+  // Active Match -> pause via Match module instead of separate disconnect timer
+  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+    const playerKey = role === "p1" ? room.p1Key : room.p2Key;
+    dispatchDuelAction(io, code, room, { type: "Drop", playerKey }, Date.now());
+    return;
+  }
+
   const opp = opponentSocketId(room, role);
   if (opp) io.to(opp).emit("opponent_left");
 
@@ -861,43 +880,50 @@ const handleRejoin = (io, socket, code, room, role) => {
     playerKey,
   });
 
+  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+    dispatchDuelAction(
+      io,
+      code,
+      room,
+      { type: "Rejoin", playerKey },
+      Date.now()
+    );
+  }
+
+  const updatedMatch = room.match;
   const phase = computePhase(room);
+  const myPlayer = updatedMatch
+    ? updatedMatch.players.find((p) => p.key === playerKey)
+    : null;
 
   socket.emit("sync_state", {
     code,
     role,
     phase,
-    settings: m ? m.settings : null,
+    settings: updatedMatch ? updatedMatch.settings : null,
     names: { p1: room.p1Name, p2: room.p2Name },
     scores: duelScores(room),
     matchOver: phase === PHASES.GAME_OVER,
-    winnerRole: m && m.winner ? roleOfKey(room, m.winner) : null,
-    forfeit: m ? m.players.some((p) => p.forfeited) : false,
-    winningWord: m ? m.winningWord || "" : "",
+    winnerRole:
+      updatedMatch && updatedMatch.winner
+        ? roleOfKey(room, updatedMatch.winner)
+        : null,
+    forfeit: updatedMatch
+      ? updatedMatch.players.some((p) => p.forfeited)
+      : false,
+    winningWord: updatedMatch ? updatedMatch.winningWord || "" : "",
     ready: { p1: room.p1Ready, p2: room.p2Ready },
-    preEndsAt: phase === PHASES.PRE ? m.phaseEndsAt : null,
-    pickEndsAt: phase === PHASES.PICKING ? m.phaseEndsAt : null,
-    roundEndsAt: phase === PHASES.RACING ? m.phaseEndsAt : null,
-    resultEndsAt: phase === PHASES.ROUND_RESULT ? m.phaseEndsAt : null,
-    letters: m ? m.letterPair : [],
+    preEndsAt: phase === PHASES.PRE ? updatedMatch.phaseEndsAt : null,
+    pickEndsAt: phase === PHASES.PICKING ? updatedMatch.phaseEndsAt : null,
+    roundEndsAt: phase === PHASES.RACING ? updatedMatch.phaseEndsAt : null,
+    resultEndsAt:
+      phase === PHASES.ROUND_RESULT ? updatedMatch.phaseEndsAt : null,
+    paused: Boolean(updatedMatch && updatedMatch.paused),
+    pausedRemainingMs: updatedMatch ? updatedMatch.pausedRemainingMs : null,
+    lockedLetter: myPlayer ? myPlayer.pickedLetter : null,
+    letters: updatedMatch ? updatedMatch.letterPair : [],
     rematch: { p1: room.rematch.p1, p2: room.rematch.p2 },
   });
-
-  if (room.p1 && room.p2 && m && phase !== PHASES.GAME_OVER) {
-    if (phase === PHASES.PRE) {
-      io.to(code).emit("pre_game", {
-        endsAt: m.phaseEndsAt,
-        settings: m.settings,
-      });
-    } else if (phase === PHASES.PICKING) {
-      io.to(code).emit("pick_start", { endsAt: m.phaseEndsAt });
-    } else if (phase === PHASES.RACING) {
-      io.to(code).emit("round_start", {
-        letters: m.letterPair,
-        endsAt: m.phaseEndsAt,
-      });
-    }
-  }
 };
 
 // Royale rejoin (by playerKey)

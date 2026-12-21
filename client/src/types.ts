@@ -103,5 +103,7 @@ export interface GameState {
   matchWord: string;
   matchWinnerRole: 'p1' | 'p2' | null;
   matchForfeit: boolean;
+  matchPaused: boolean;
+  pausedRemainingMs: number | null;
   roundResult: RoundResultData | null;
 }

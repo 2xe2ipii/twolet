@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { MODES } = require("../src/constants");
+const { MODES, REJOIN_GRACE_MS } = require("../src/constants");
 const { buildMatchSettings } = require("../src/matchSettings");
 const { MATCH_MODES, MATCH_PHASES, createMatch, act } = require("../src/match");
 
@@ -589,5 +589,366 @@ describe("Match (Duel)", () => {
       assert.equal(res.effects.wakeAt, null);
       assert.deepEqual(res.effects.messages, []);
     }
+  });
+
+  it("pauses Countdown on Drop, tells the opponent, and sets wakeAt to the grace deadline", () => {
+    const settings = duelSettings();
+    const { match: m0 } = createMatch(
+      MATCH_MODES.DUEL,
+      settings,
+      twoPlayers(),
+      1000
+    );
+
+    // Countdown ends at 4000; Alice drops at 2200 (1800 ms left)
+    const dropped = act(m0, { type: "Drop", playerKey: "alice" }, 2200);
+
+    assert.equal(dropped.match.phase, MATCH_PHASES.COUNTDOWN);
+    assert.equal(dropped.effects.wakeAt, 2200 + REJOIN_GRACE_MS);
+    assert.deepEqual(dropped.effects.messages, [
+      {
+        to: "bob",
+        type: "Paused",
+        payload: {
+          playerKey: "alice",
+          graceEndsAt: 2200 + REJOIN_GRACE_MS,
+          remainingMs: 1800,
+        },
+      },
+    ]);
+
+    // Wake at the original Countdown deadline (4000) does not advance the paused phase
+    const atOldDeadline = act(dropped.match, { type: "Wake" }, 4000);
+    assert.equal(atOldDeadline.match.phase, MATCH_PHASES.COUNTDOWN);
+    assert.deepEqual(atOldDeadline.effects.messages, []);
+    assert.equal(atOldDeadline.effects.wakeAt, 2200 + REJOIN_GRACE_MS);
+  });
+
+  it("resumes Countdown with the exact remaining time on Rejoin within the grace and tells both players", () => {
+    const settings = duelSettings();
+    const { match: m0 } = createMatch(
+      MATCH_MODES.DUEL,
+      settings,
+      twoPlayers(),
+      1000
+    );
+
+    // Countdown ends at 4000; Alice drops at 2200 (1800 ms remaining)
+    const dropped = act(m0, { type: "Drop", playerKey: "alice" }, 2200);
+
+    // Alice rejoins at 10000 (well past original 4000, within 17200 grace)
+    const rejoined = act(
+      dropped.match,
+      { type: "Rejoin", playerKey: "alice" },
+      10000
+    );
+
+    assert.equal(rejoined.match.phase, MATCH_PHASES.COUNTDOWN);
+    assert.equal(rejoined.effects.wakeAt, 11800);
+    assert.deepEqual(rejoined.effects.messages, [
+      {
+        to: "all",
+        type: "Resumed",
+        payload: {
+          playerKey: "alice",
+          phase: MATCH_PHASES.COUNTDOWN,
+          endsAt: 11800,
+        },
+      },
+    ]);
+
+    // 1 ms before resumed deadline -> still Countdown
+    const before = act(rejoined.match, { type: "Wake" }, 11799);
+    assert.equal(before.match.phase, MATCH_PHASES.COUNTDOWN);
+    assert.deepEqual(before.effects.messages, []);
+    assert.equal(before.effects.wakeAt, 11800);
+
+    // At exact resumed deadline -> moves to Pick
+    const atResumed = act(before.match, { type: "Wake" }, 11800);
+    assert.equal(atResumed.match.phase, MATCH_PHASES.PICK);
+    assert.equal(atResumed.effects.wakeAt, 11800 + settings.pickMs);
+  });
+
+  it("pauses Pick on Drop, ignores Pick while paused, and resumes with exact remaining time on Rejoin", () => {
+    const settings = duelSettings();
+    const { match: m0 } = createMatch(
+      MATCH_MODES.DUEL,
+      settings,
+      twoPlayers(),
+      0
+    );
+    const { match: mPick } = act(m0, { type: "Wake" }, 3000); // Pick ends at 8000
+    const { match: mOnePicked } = act(
+      mPick,
+      { type: "Pick", playerKey: "alice", letter: "S" },
+      4000
+    );
+
+    // Bob drops at 5250 (2750 ms remaining in Pick)
+    const dropped = act(mOnePicked, { type: "Drop", playerKey: "bob" }, 5250);
+    assert.equal(dropped.match.phase, MATCH_PHASES.PICK);
+    assert.equal(dropped.effects.wakeAt, 5250 + REJOIN_GRACE_MS);
+    assert.deepEqual(dropped.effects.messages, [
+      {
+        to: "alice",
+        type: "Paused",
+        payload: {
+          playerKey: "bob",
+          graceEndsAt: 5250 + REJOIN_GRACE_MS,
+          remainingMs: 2750,
+        },
+      },
+    ]);
+
+    // Pick while paused is ignored
+    const pickWhilePaused = act(
+      dropped.match,
+      { type: "Pick", playerKey: "bob", letter: "E" },
+      6000
+    );
+    assert.equal(pickWhilePaused.match.phase, MATCH_PHASES.PICK);
+    assert.deepEqual(pickWhilePaused.effects.messages, []);
+    assert.equal(pickWhilePaused.effects.wakeAt, 5250 + REJOIN_GRACE_MS);
+
+    // Bob rejoins at 12000 -> Pick resumes with 2750 ms left (endsAt = 14750)
+    const rejoined = act(
+      pickWhilePaused.match,
+      { type: "Rejoin", playerKey: "bob" },
+      12000
+    );
+    assert.equal(rejoined.match.phase, MATCH_PHASES.PICK);
+    assert.equal(rejoined.effects.wakeAt, 14750);
+    assert.deepEqual(rejoined.effects.messages, [
+      {
+        to: "all",
+        type: "Resumed",
+        payload: {
+          playerKey: "bob",
+          phase: MATCH_PHASES.PICK,
+          endsAt: 14750,
+        },
+      },
+    ]);
+
+    // Auto-pick fires at exact resumed deadline (14750) and preserves Alice's pre-Drop pick "S"
+    const timedOut = act(rejoined.match, { type: "Wake" }, 14750, {
+      randomLetter: () => "E",
+    });
+    assert.equal(timedOut.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(timedOut.effects.messages, [
+      {
+        to: "all",
+        type: "Race",
+        payload: { letterPair: ["S", "E"], endsAt: 14750 + settings.raceMs },
+      },
+    ]);
+  });
+
+  it("pauses Race on Drop, ignores Attempts while paused, and resumes with exact remaining time on Rejoin", () => {
+    const { match: mRace, effects: raceEffects } = startDuelRace("S", "E");
+    const raceEndsAt = raceEffects.wakeAt; // 23200
+
+    // Alice drops at 10000 (13200 ms remaining in Race)
+    const dropped = act(mRace, { type: "Drop", playerKey: "alice" }, 10000);
+    assert.equal(dropped.match.phase, MATCH_PHASES.RACE);
+    assert.equal(dropped.effects.wakeAt, 10000 + REJOIN_GRACE_MS);
+    assert.deepEqual(dropped.effects.messages, [
+      {
+        to: "bob",
+        type: "Paused",
+        payload: {
+          playerKey: "alice",
+          graceEndsAt: 10000 + REJOIN_GRACE_MS,
+          remainingMs: raceEndsAt - 10000,
+        },
+      },
+    ]);
+
+    // Attempt while paused is ignored (neither scores nor fails)
+    const attemptWhilePaused = act(
+      dropped.match,
+      { type: "Attempt", playerKey: "bob", word: "scale" },
+      11000
+    );
+    assert.equal(attemptWhilePaused.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(attemptWhilePaused.effects.messages, []);
+    assert.equal(attemptWhilePaused.effects.wakeAt, 10000 + REJOIN_GRACE_MS);
+
+    // Alice rejoins at 20000 -> Race resumes with exact 13200 ms left (endsAt = 33200)
+    const rejoined = act(
+      attemptWhilePaused.match,
+      { type: "Rejoin", playerKey: "alice" },
+      20000
+    );
+    assert.equal(rejoined.match.phase, MATCH_PHASES.RACE);
+    assert.equal(rejoined.effects.wakeAt, 33200);
+    assert.deepEqual(rejoined.effects.messages, [
+      {
+        to: "all",
+        type: "Resumed",
+        payload: {
+          playerKey: "alice",
+          phase: MATCH_PHASES.RACE,
+          endsAt: 33200,
+        },
+      },
+    ]);
+
+    // After resume, valid Answer works against the preserved Letter Pair
+    const answered = act(
+      rejoined.match,
+      { type: "Attempt", playerKey: "bob", word: "scale" },
+      21000
+    );
+    assert.equal(answered.match.phase, MATCH_PHASES.ROUND_RESULT);
+    assert.equal(answered.effects.messages[0].payload.winnerKey, "bob");
+  });
+
+  it("pauses Round Result on Drop and resumes with exact remaining time on Rejoin", () => {
+    const settings = duelSettings();
+    const { match: mRace } = startDuelRace("S", "E", settings);
+    const { match: mResult } = act(
+      mRace,
+      { type: "Attempt", playerKey: "alice", word: "scale" },
+      5000
+    ); // Round Result ends at 8000
+
+    // Bob drops at 6100 (1900 ms remaining)
+    const dropped = act(mResult, { type: "Drop", playerKey: "bob" }, 6100);
+    assert.equal(dropped.match.phase, MATCH_PHASES.ROUND_RESULT);
+    assert.equal(dropped.effects.wakeAt, 6100 + REJOIN_GRACE_MS);
+    assert.deepEqual(dropped.effects.messages, [
+      {
+        to: "alice",
+        type: "Paused",
+        payload: {
+          playerKey: "bob",
+          graceEndsAt: 6100 + REJOIN_GRACE_MS,
+          remainingMs: 1900,
+        },
+      },
+    ]);
+
+    // Bob rejoins at 15000 -> Round Result resumes with 1900 ms left (endsAt = 16900)
+    const rejoined = act(
+      dropped.match,
+      { type: "Rejoin", playerKey: "bob" },
+      15000
+    );
+    assert.equal(rejoined.match.phase, MATCH_PHASES.ROUND_RESULT);
+    assert.equal(rejoined.effects.wakeAt, 16900);
+    assert.deepEqual(rejoined.effects.messages, [
+      {
+        to: "all",
+        type: "Resumed",
+        payload: {
+          playerKey: "bob",
+          phase: MATCH_PHASES.ROUND_RESULT,
+          endsAt: 16900,
+        },
+      },
+    ]);
+
+    // Wake at exact resumed deadline advances to Pick
+    const nextPick = act(rejoined.match, { type: "Wake" }, 16900);
+    assert.equal(nextPick.match.phase, MATCH_PHASES.PICK);
+    assert.equal(nextPick.effects.wakeAt, 16900 + settings.pickMs);
+  });
+
+  it("forfeits the dropped player when the 15 s grace expires without pausing the grace", () => {
+    const { match: mRace } = startDuelRace("S", "E");
+    const dropAt = 6000;
+    const graceDeadline = dropAt + REJOIN_GRACE_MS;
+
+    const dropped = act(mRace, { type: "Drop", playerKey: "alice" }, dropAt);
+    assert.equal(dropped.effects.wakeAt, graceDeadline);
+
+    // 1 ms before grace expires -> still paused, no forfeit yet
+    const beforeExpiry = act(
+      dropped.match,
+      { type: "Wake" },
+      graceDeadline - 1
+    );
+    assert.equal(beforeExpiry.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(beforeExpiry.effects.messages, []);
+    assert.equal(beforeExpiry.effects.wakeAt, graceDeadline);
+
+    // At exact grace deadline -> dropped player forfeits, opponent wins Match Over
+    const expired = act(beforeExpiry.match, { type: "Wake" }, graceDeadline);
+    assert.equal(expired.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(expired.match.winner, "bob");
+    assert.equal(expired.match.winningWord, null);
+    assert.equal(expired.effects.wakeAt, null);
+    assert.deepEqual(expired.effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          winnerKey: "bob",
+          winningWord: null,
+          scores: { alice: 0, bob: 0 },
+          forfeit: true,
+          forfeitedBy: "alice",
+        },
+      },
+    ]);
+
+    // Late Rejoin after Match Over is ignored
+    const lateRejoin = act(
+      expired.match,
+      { type: "Rejoin", playerKey: "alice" },
+      graceDeadline + 500
+    );
+    assert.equal(lateRejoin.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.deepEqual(lateRejoin.effects.messages, []);
+    assert.equal(lateRejoin.effects.wakeAt, null);
+  });
+
+  it("forfeits the waiting player when they Leave while paused for a dropped opponent", () => {
+    const { match: mRace } = startDuelRace("S", "E");
+    const dropped = act(mRace, { type: "Drop", playerKey: "alice" }, 6000);
+
+    // Waiting player (Bob) presses Leave while Alice is reconnecting -> Bob forfeits, Alice wins
+    const left = act(dropped.match, { type: "Leave", playerKey: "bob" }, 8000);
+    assert.equal(left.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(left.match.winner, "alice");
+    assert.equal(left.match.winningWord, null);
+    assert.equal(left.effects.wakeAt, null);
+    assert.deepEqual(left.effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          winnerKey: "alice",
+          winningWord: null,
+          scores: { alice: 0, bob: 0 },
+          forfeit: true,
+          forfeitedBy: "bob",
+        },
+      },
+    ]);
+
+    // Original grace Wake no longer fires anything
+    const afterGrace = act(
+      left.match,
+      { type: "Wake" },
+      6000 + REJOIN_GRACE_MS + 1000
+    );
+    assert.equal(afterGrace.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(afterGrace.effects.wakeAt, null);
+    assert.deepEqual(afterGrace.effects.messages, []);
+  });
+
+  it("ignores duplicate Drop for an already-dropped player and preserves their original grace deadline", () => {
+    const { match: mRace } = startDuelRace("S", "E");
+    const dropped = act(mRace, { type: "Drop", playerKey: "alice" }, 6000);
+    const duplicate = act(
+      dropped.match,
+      { type: "Drop", playerKey: "alice" },
+      10000
+    );
+
+    assert.equal(duplicate.effects.wakeAt, 6000 + REJOIN_GRACE_MS);
+    assert.deepEqual(duplicate.effects.messages, []);
   });
 });
