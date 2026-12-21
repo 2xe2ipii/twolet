@@ -142,10 +142,6 @@ export function useGameSocket(
     socket.emit("join_room", { code, name: playerNameRef.current });
   };
 
-  const joinRoyale = () => {
-    socket.emit("join_royale", { username: playerNameRef.current });
-  };
-
   const updateRoomSettings = (updates: {
     mode?: GameMode;
     settings?: Partial<MatchSettings>;
@@ -565,6 +561,7 @@ export function useGameSocket(
         if (!isInRoom()) return;
         updateState({
           phase: "PRE",
+          scores: { p1: 0, p2: 0 },
           matchSettings: settings ?? stateRef.current.matchSettings,
           ...(typeof settings?.rounds === "number"
             ? { totalRounds: settings.rounds }
@@ -823,26 +820,6 @@ export function useGameSocket(
       updateState({ rematchStatus });
     });
 
-    socket.on("rematch_started", ({ scores }: { scores: Scores }) => {
-      if (!isInRoom()) return;
-      updateState({
-        phase: "LOBBY",
-        scores,
-        rematchStatus: null,
-        matchWord: "",
-        matchPoints: null,
-        matchWinnerRole: null,
-        matchDraw: false,
-        matchForfeit: false,
-        matchPaused: false,
-        pausedRemainingMs: null,
-        roundResult: null,
-        activeLetters: [],
-        lockedLetter: null,
-        readyStatus: { p1: false, p2: false },
-      });
-    });
-
     socket.on("opponent_joined", () => {
       if (!isInRoom()) return;
       toast("Opponent Joined");
@@ -907,7 +884,6 @@ export function useGameSocket(
     createRoom,
     createRoyaleRoom,
     joinRoom,
-    joinRoyale,
     updateRoomSettings,
     startMatch,
     startRoyale,

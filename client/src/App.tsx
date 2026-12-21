@@ -44,7 +44,6 @@ export default function App() {
     createRoom,
     createRoyaleRoom,
     joinRoom,
-    joinRoyale,
     updateRoomSettings,
     startMatch,
     startRoyale,
@@ -285,7 +284,6 @@ export default function App() {
               onJoin={(code) =>
                 requireName() && !!code && wrap(() => joinRoom(code))
               }
-              onJoinRoyale={() => requireName() && wrap(() => joinRoyale())}
               onQueue={() => requireName() && wrap(joinQueue)}
               onLeaveQueue={() => wrap(leaveQueue)}
               onReady={() => wrap(sendReady)}

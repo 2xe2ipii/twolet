@@ -10,7 +10,6 @@ interface Props {
   onCreate: () => void;
   createRoyaleRoom: () => void;
   onJoin: (code: string) => void;
-  onJoinRoyale: () => void;
   onQueue: () => void;
   onLeaveQueue: () => void;
   onReady: () => void;
@@ -33,7 +32,6 @@ export function Lobby({
   onCreate,
   createRoyaleRoom,
   onJoin,
-  onJoinRoyale,
   onQueue,
   onLeaveQueue,
   onReady,
@@ -44,13 +42,11 @@ export function Lobby({
   onStartMatch,
   onLeaveRoom,
 }: Props) {
-  const [tab, setTab] = useState<"1V1" | "ROYALE">("1V1");
   const [inputCode, setInputCode] = useState("");
   const [queueStarted, setQueueStarted] = useState(false);
   const [queueTime, setQueueTime] = useState(0);
   const [offerNow, setOfferNow] = useState(() => Date.now());
   const [acceptedMatchId, setAcceptedMatchId] = useState<string | null>(null);
-  const [isJoining, setIsJoining] = useState(false);
   const [onlineCount, setOnlineCount] = useState(0);
 
   const hasAccepted = Boolean(
@@ -64,16 +60,6 @@ export function Lobby({
     socket.emit("request_online_count");
     return () => {
       socket.off("online_count", onCount);
-    };
-  }, []);
-
-  useEffect(() => {
-    const resetJoin = () => setIsJoining(false);
-    socket.on("error_message", resetJoin);
-    socket.on("joined_room", resetJoin);
-    return () => {
-      socket.off("error_message", resetJoin);
-      socket.off("joined_room", resetJoin);
     };
   }, []);
 
@@ -100,14 +86,7 @@ export function Lobby({
     return `${m}:${sec.toString().padStart(2, "0")}`;
   };
 
-  const handleJoinRoyaleRandom = () => {
-    if (isJoining) return;
-    setIsJoining(true);
-    onJoinRoyale();
-    setTimeout(() => setIsJoining(false), 3000);
-  };
-
-  // --- MATCH FOUND OVERLAY (High Contrast) ---
+  // --- MATCH OFFER OVERLAY (Quick Match · Duel Sprint) ---
   if (state.pendingMatch) {
     const rawRemainingMs = Math.max(0, state.pendingMatch.expiresAt - offerNow);
     const offerRemainingMs =
@@ -127,11 +106,14 @@ export function Lobby({
       <div className="fixed inset-0 z-50 bg-slate-100/90 dark:bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 transition-colors">
         <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl p-8 text-center space-y-8 shadow-2xl animate-in zoom-in-95">
           <div className="space-y-2">
+            <div className="text-[10px] font-black tracking-[0.25em] uppercase text-slate-400">
+              Quick Match · Duel Sprint
+            </div>
             <h2 className="text-3xl font-black italic text-emerald-500 dark:text-emerald-400 tracking-tighter">
-              MATCH FOUND
+              MATCH OFFER
             </h2>
             <p className="text-slate-500 text-sm font-bold tracking-widest uppercase">
-              Accept to play
+              Accept to start Countdown
             </p>
           </div>
           <div className="relative w-32 h-32 mx-auto flex items-center justify-center">
@@ -542,9 +524,9 @@ export function Lobby({
     );
   }
 
-  // --- MAIN MENU ---
+  // --- HOME SCREEN (Room-first entry, secondary Quick Match) ---
   return (
-    <div className="h-full flex items-start justify-center p-4 pt-20 md:pt-32">
+    <div className="h-full flex items-start justify-center p-4 pt-16 md:pt-28">
       <div className="w-full max-w-md relative">
         <div className="absolute -top-10 right-4 flex items-center gap-2 text-slate-500/80">
           <Users size={16} />
@@ -552,148 +534,113 @@ export function Lobby({
         </div>
 
         <div className="rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 backdrop-blur px-6 py-8 shadow-2xl relative overflow-hidden transition-colors">
-          <div className="text-center space-y-4 relative z-10">
+          <div className="text-center space-y-5 relative z-10">
             <div className="space-y-4">
               <h1 className="text-6xl md:text-7xl font-black italic tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400 leading-none pb-2">
-                LETTERS
+                TWOLET
               </h1>
               <input
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
                 placeholder="Your Name"
+                aria-label="Your Name"
                 className="w-full bg-white dark:bg-slate-800/70 border-2 border-slate-200 dark:border-slate-700 rounded-2xl p-4 text-center font-black text-lg focus:border-emerald-500 outline-none text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 transition-colors"
               />
             </div>
 
-            <div className="grid grid-cols-[1fr_auto] gap-2">
-              <input
-                value={inputCode}
-                onChange={(e) => setInputCode(e.target.value.toUpperCase())}
-                placeholder="ROOM CODE"
-                className="w-full bg-white dark:bg-slate-800/70 border-2 border-slate-200 dark:border-slate-700 rounded-2xl p-4 text-center font-mono text-xl uppercase focus:border-emerald-500 outline-none text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 transition-colors"
-              />
+            {/* Primary Hero: Create Room & Join by Code */}
+            <div className="space-y-3">
               <button
-                onClick={() => onJoin(inputCode)}
-                disabled={!inputCode.trim()}
-                className="px-6 rounded-2xl font-black bg-slate-200 dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 text-slate-400 dark:text-slate-300 hover:bg-slate-300 dark:hover:bg-slate-700 hover:text-slate-600 dark:hover:text-white disabled:opacity-50 transition"
+                type="button"
+                onClick={onCreate}
+                className="w-full py-5 rounded-2xl font-black text-xl bg-emerald-500 hover:bg-emerald-400 text-white shadow-lg shadow-emerald-500/20 dark:shadow-emerald-900/30 transition active:scale-[0.99] flex items-center justify-center gap-2.5"
               >
-                GO
+                <Plus size={22} /> CREATE ROOM
               </button>
+
+              <button
+                type="button"
+                onClick={createRoyaleRoom}
+                className="w-full py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/60 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/40 flex items-center justify-center gap-2 transition"
+              >
+                <Crown size={14} /> Create Royale Room
+              </button>
+
+              <div className="grid grid-cols-[1fr_auto] gap-2 pt-1">
+                <input
+                  value={inputCode}
+                  onChange={(e) => setInputCode(e.target.value.toUpperCase())}
+                  placeholder="ROOM CODE"
+                  aria-label="Room code"
+                  className="w-full bg-white dark:bg-slate-800/70 border-2 border-slate-200 dark:border-slate-700 rounded-2xl p-4 text-center font-mono text-xl uppercase focus:border-emerald-500 outline-none text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-600 transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => onJoin(inputCode)}
+                  disabled={!inputCode.trim()}
+                  className="px-6 rounded-2xl font-black bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200 disabled:opacity-40 disabled:bg-slate-200 disabled:dark:bg-slate-800 disabled:text-slate-400 transition"
+                >
+                  JOIN
+                </button>
+              </div>
             </div>
 
-            <div className="h-px bg-slate-200 dark:bg-slate-800 w-full my-2" />
+            {/* Subtle Divider */}
+            <div className="flex items-center gap-3 pt-2">
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-slate-400 dark:text-slate-500">
+                or
+              </span>
+              <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            </div>
 
-            <div className="grid grid-cols-2 bg-slate-100 dark:bg-slate-800/50 p-1.5 rounded-2xl gap-1">
-              <button
-                onClick={() => {
-                  setTab("1V1");
-                  if (isQueuing) {
-                    onLeaveQueue();
-                    setQueueStarted(false);
+            {/* Secondary Low-Profile: Quick Match (Duel Sprint only) */}
+            <div className="pt-1">
+              {isQueuing ? (
+                <div className="rounded-xl border border-emerald-500/30 bg-slate-50 dark:bg-slate-800/40 px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 text-left">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <div>
+                      <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                        Searching Duel Sprint...
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400 tabular-nums">
+                        {formatTime(queueTime)}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onLeaveQueue();
+                      setQueueStarted(false);
+                      setQueueTime(0);
+                    }}
+                    className="text-[11px] font-bold uppercase tracking-wider text-slate-500 hover:text-red-500 dark:text-slate-400 dark:hover:text-red-400 transition"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onQueue();
                     setQueueTime(0);
-                  }
-                }}
-                className={`py-3 rounded-xl flex items-center justify-center gap-2 text-xs font-black tracking-wide transition ${
-                  tab === "1V1"
-                    ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow"
-                    : "text-slate-400 hover:text-emerald-500 dark:hover:text-emerald-400"
-                }`}
-              >
-                <Swords size={16} /> CLASSIC 1v1
-              </button>
-
-              <button
-                onClick={() => {
-                  setTab("ROYALE");
-                }}
-                className={`py-3 rounded-xl flex items-center justify-center gap-2 text-xs font-black tracking-wide transition ${
-                  tab === "ROYALE"
-                    ? "bg-white dark:bg-slate-700 text-purple-600 dark:text-purple-400 shadow"
-                    : "text-slate-400 hover:text-purple-500 dark:hover:text-purple-400"
-                }`}
-              >
-                <Crown size={16} /> ROYALE
-              </button>
+                    setQueueStarted(true);
+                  }}
+                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60 px-4 py-3 flex items-center justify-between text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 transition"
+                >
+                  <span className="flex items-center gap-2 text-xs font-bold">
+                    <Swords size={15} className="text-emerald-500/80" />
+                    Quick Match · Duel Sprint
+                  </span>
+                  <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                    No Lobby · Fixed settings
+                  </span>
+                </button>
+              )}
             </div>
-
-            {tab === "1V1" && (
-              <div className="animate-in slide-in-from-right-4 fade-in duration-300">
-                {isQueuing ? (
-                  <div className="py-8 flex flex-col items-center justify-center space-y-4">
-                    <div className="relative flex items-center justify-center w-24 h-24">
-                      <div className="absolute inset-0 bg-emerald-500/20 rounded-full animate-ping opacity-75"></div>
-                      <div className="absolute inset-2 bg-white dark:bg-slate-900 rounded-full flex items-center justify-center border border-emerald-500/30 z-10">
-                        <span className="font-mono font-black text-xl text-emerald-500 dark:text-emerald-400 tracking-wider">
-                          {formatTime(queueTime)}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="space-y-3 text-center">
-                      <div className="text-xs font-black tracking-[0.4em] uppercase text-emerald-600/80 dark:text-emerald-500/80 animate-pulse">
-                        Searching
-                      </div>
-                      <button
-                        onClick={() => {
-                          onLeaveQueue();
-                          setQueueStarted(false);
-                          setQueueTime(0);
-                        }}
-                        className="text-[10px] font-bold text-slate-400 hover:text-slate-700 dark:hover:text-white transition uppercase tracking-widest border-b border-transparent hover:border-slate-400"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-3 mt-4">
-                    <button
-                      onClick={() => {
-                        onQueue();
-                        setQueueTime(0);
-                        setQueueStarted(true);
-                      }}
-                      className="py-6 rounded-2xl font-black text-lg bg-emerald-500 hover:bg-emerald-400 text-white shadow-lg shadow-emerald-500/20 dark:shadow-emerald-900/20 transition flex flex-col items-center gap-2"
-                    >
-                      <Swords size={24} /> FIND MATCH
-                    </button>
-                    <button
-                      onClick={onCreate}
-                      className="py-6 rounded-2xl font-black text-lg bg-slate-200 dark:bg-slate-800 border-2 border-slate-300 dark:border-slate-700 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-600 dark:text-white transition flex flex-col items-center gap-2"
-                    >
-                      <Plus
-                        size={24}
-                        className="text-slate-400 dark:text-slate-400"
-                      />{" "}
-                      CREATE 1v1
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {tab === "ROYALE" && (
-              <div className="space-y-3 mt-4 animate-in slide-in-from-right-4 fade-in duration-300">
-                <button
-                  onClick={handleJoinRoyaleRandom}
-                  disabled={isJoining}
-                  className="w-full py-4 rounded-2xl font-black text-xl bg-purple-600 hover:bg-purple-500 text-white shadow-lg shadow-purple-500/30 dark:shadow-purple-900/30 transition flex items-center justify-center gap-3 disabled:opacity-50 disabled:cursor-wait"
-                >
-                  {isJoining ? (
-                    "JOINING..."
-                  ) : (
-                    <>
-                      <Users size={24} /> JOIN RANDOM LOBBY
-                    </>
-                  )}
-                </button>
-                <button
-                  onClick={createRoyaleRoom}
-                  className="w-full py-3 rounded-2xl font-bold text-lg bg-slate-100 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-800 text-purple-600 dark:text-purple-300 hover:text-purple-700 dark:hover:text-purple-200 flex items-center justify-center gap-2 transition"
-                >
-                  <Crown size={20} /> CREATE ROYALE LOBBY
-                </button>
-              </div>
-            )}
           </div>
         </div>
       </div>

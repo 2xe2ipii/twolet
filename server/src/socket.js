@@ -69,11 +69,6 @@ module.exports = (io) => {
       RoomManager.handleDeclineMatch(io, socket, matchId);
     });
 
-    // Royale random lobby join (removed in #14)
-    socket.on("join_royale", ({ username } = {}) => {
-      RoomManager.joinRoyale(io, socket, username);
-    });
-
     // Host configures mode & Match Settings
     socket.on("update_room_settings", ({ roomCode, mode, settings } = {}) => {
       const code = normalizeCode(roomCode);
@@ -110,7 +105,28 @@ module.exports = (io) => {
       const room = RoomManager.getRoom(code);
       if (!room) return;
 
-      RoomManager.setPlayerReady(io, code, room, playerKey);
+      RoomManager.setPlayerReady(io, code, room, playerKey, socket.id);
+    });
+
+    socket.on("toggle_ready", ({ roomCode } = {}) => {
+      const code = normalizeCode(roomCode);
+      const room = RoomManager.getRoom(code);
+      if (!room) return;
+      if (room.isQuickMatch) {
+        socket.emit("error_message", "Ready is not available in Quick Match");
+      }
+    });
+
+    socket.on("return_to_lobby", ({ roomCode } = {}) => {
+      const code = normalizeCode(roomCode);
+      const room = RoomManager.getRoom(code);
+      if (!room) return;
+      if (room.isQuickMatch) {
+        socket.emit(
+          "error_message",
+          "Return to Lobby is not available in Quick Match"
+        );
+      }
     });
 
     // -------------------------
@@ -190,7 +206,13 @@ module.exports = (io) => {
         return;
       }
 
-      RoomManager.handleRematchRequest(io, room.code, room, playerKey);
+      RoomManager.handleRematchRequest(
+        io,
+        room.code,
+        room,
+        playerKey,
+        socket.id
+      );
     });
 
     // -------------------------
