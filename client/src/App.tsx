@@ -50,7 +50,8 @@ export default function App() {
     startRoyale,
     joinQueue,
     leaveQueue,
-    sendReady,
+    toggleReady,
+    returnToLobby,
     submitLetter,
     submitWord,
     sendTyping,
@@ -288,7 +289,7 @@ export default function App() {
               onJoinRoyale={() => requireName() && wrap(() => joinRoyale())}
               onQueue={() => requireName() && wrap(joinQueue)}
               onLeaveQueue={() => wrap(leaveQueue)}
-              onReady={() => wrap(sendReady)}
+              onReady={() => wrap(toggleReady)}
               onUpdateRoomSettings={updateRoomSettings}
               onStartMatch={() => wrap(() => startMatch())}
               onStartRoyale={(rounds) => wrap(() => startRoyale(rounds))}
@@ -319,6 +320,7 @@ export default function App() {
             <GameOver
               state={state}
               onRematch={() => wrap(requestRematch)}
+              onReturnToLobby={() => wrap(returnToLobby)}
               onLeaveRoom={() => wrap(leaveRoom)}
             />
           </div>

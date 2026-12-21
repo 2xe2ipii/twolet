@@ -14,6 +14,8 @@ function setupDuelInRace(t, io, s1, s2) {
   const p1Key = room.players[0].key;
   const p2Key = room.players[1].key;
 
+  RoomManager.toggleReady(io, room.code, room, p1Key);
+  RoomManager.toggleReady(io, room.code, room, p2Key);
   RoomManager.startMatch(io, room.code, room, s1.id);
   t.mock.timers.tick(room.match.settings.countdownMs);
   RoomManager.submitDuelLetter(io, room.code, room, p1Key, "S");
