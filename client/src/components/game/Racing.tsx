@@ -76,9 +76,7 @@ export function Racing({
       : 0;
 
   const activePlayers =
-    state.mode === "ROYALE"
-      ? state.royalePlayers.filter((p) => p.connected)
-      : [];
+    state.mode === "ROYALE" ? state.roomPlayers.filter((p) => p.connected) : [];
 
   const recentRoyaleFinishes =
     state.mode === "ROYALE"
@@ -135,7 +133,9 @@ export function Racing({
       {/* --- MAIN GAMEPLAY --- */}
       {/* Changed justify-center to justify-start and added top padding to keep elements high up */}
       <div className="flex-1 relative w-full h-full flex flex-col justify-start items-center pt-8 md:pt-12 px-4 gap-6 md:gap-8">
-        {state.mode !== "ROYALE" && <FloatingFeedback />}
+        {state.mode !== "ROYALE" && (
+          <FloatingFeedback battleLog={state.battleLog} now={now} />
+        )}
 
         <div className="absolute inset-0 z-0 pointer-events-none">
           {clouds.map((cloud) => (

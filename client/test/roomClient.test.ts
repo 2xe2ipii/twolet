@@ -1,0 +1,580 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  applyPlayerAction,
+  applyServerEvent,
+  canRequestRematch,
+  canReturnToLobby,
+  createInitialRoomState,
+  getRoomStartEligibility,
+  isHostPlayer,
+  isOpponentConnected,
+  isSelfPlayer,
+} from "../src/state/roomClient.ts";
+import { GAME_MODES } from "../src/types.ts";
+import type { RoomPlayer } from "../src/types.ts";
+
+function makePlayer(overrides: Partial<RoomPlayer> = {}): RoomPlayer {
+  return {
+    id: "sock-1",
+    key: "k1",
+    name: "Alice",
+    score: 0,
+    isHost: false,
+    connected: true,
+    inLobby: true,
+    ready: false,
+    ...overrides,
+  };
+}
+
+function joinDuelRoom(
+  role: "p1" | "p2" = "p1",
+  mode: string = GAME_MODES.DUEL_SPRINT,
+  isQuickMatch = false
+) {
+  let state = createInitialRoomState();
+  state = applyServerEvent(state, {
+    type: "connect",
+    socketId: "sock-1",
+  }).state;
+  const joined = applyServerEvent(
+    state,
+    {
+      type: "joined_room",
+      payload: {
+        code: "ABCD",
+        role,
+        playerKey: "k1",
+        mode,
+        hostKey: isQuickMatch ? null : "k1",
+        hostId: isQuickMatch ? null : "sock-1",
+        isQuickMatch,
+      },
+    },
+    { playerName: "  Alice   Smith  " }
+  );
+  return joined;
+}
+
+describe("roomClient: connection, join, and session lifecycle", () => {
+  it("stores mySocketId on connect, requests online_count, and auto-rejoins saved session", () => {
+    const initial = createInitialRoomState();
+    const { state, effects } = applyServerEvent(
+      initial,
+      { type: "connect", socketId: "sock-42" },
+      { savedSession: { roomCode: "WXYZ", playerKey: "pk-9" } }
+    );
+
+    assert.equal(state.mySocketId, "sock-42");
+    assert.deepEqual(effects, [
+      { type: "emit", event: "request_online_count" },
+      {
+        type: "emit",
+        event: "rejoin_room",
+        payload: { roomCode: "WXYZ", playerKey: "pk-9" },
+      },
+    ]);
+  });
+
+  it("saves session and emits cleaned set_name on joined_room", () => {
+    const { state, effects } = joinDuelRoom();
+    assert.equal(state.roomCode, "ABCD");
+    assert.equal(state.playerKey, "k1");
+    assert.equal(state.myRole, "p1");
+    assert.deepEqual(effects, [
+      { type: "saveSession", roomCode: "ABCD", playerKey: "k1" },
+      {
+        type: "emit",
+        event: "set_name",
+        payload: { roomCode: "ABCD", playerKey: "k1", name: "Alice Smith" },
+      },
+    ]);
+  });
+
+  it("resets room state on rejoin_failed while preserving socket identity, onlineCount, and matchWins", () => {
+    let { state } = joinDuelRoom();
+    state = applyServerEvent(state, { type: "online_count", count: 12 }).state;
+    state = { ...state, matchWins: { me: 2, opp: 1 } };
+
+    const res = applyServerEvent(state, { type: "rejoin_failed" });
+    assert.equal(res.state.roomCode, "");
+    assert.equal(res.state.playerKey, "");
+    assert.equal(res.state.mySocketId, "sock-1");
+    assert.equal(res.state.onlineCount, 12);
+    assert.deepEqual(res.state.matchWins, { me: 2, opp: 1 });
+    assert.deepEqual(res.effects, [{ type: "clearSession" }]);
+  });
+
+  it("ignores room-scoped events when not in a Room", () => {
+    const initial = createInitialRoomState();
+    const res = applyServerEvent(initial, {
+      type: "pre_game",
+      payload: { endsAt: 5000 },
+    });
+    assert.equal(res.state.phase, "LOBBY");
+    assert.deepEqual(res.effects, []);
+  });
+});
+
+describe("roomClient: Room Lobby, Return to Lobby, and Host updates", () => {
+  it("keeps player on GAME_OVER until their inLobby flag becomes true", () => {
+    let { state } = joinDuelRoom();
+    state = applyServerEvent(state, {
+      type: "match_over",
+      payload: { winnerRole: "p1", scores: { p1: 5, p2: 2 } },
+    }).state;
+    assert.equal(state.phase, "GAME_OVER");
+
+    // Server broadcasts room_state with phase LOBBY while this player is still on Match Over
+    state = applyServerEvent(state, {
+      type: "room_state",
+      payload: {
+        phase: "LOBBY",
+        players: [
+          makePlayer({ key: "k1", inLobby: false, ready: false }),
+          makePlayer({ id: "sock-2", key: "k2", name: "Bob", inLobby: true }),
+        ],
+      },
+    }).state;
+    assert.equal(state.phase, "GAME_OVER");
+
+    // Once player returns to Lobby (inLobby: true), phase transitions and Match fields clear
+    state = applyServerEvent(state, {
+      type: "room_state",
+      payload: {
+        phase: "LOBBY",
+        players: [
+          makePlayer({ key: "k1", inLobby: true, ready: false }),
+          makePlayer({ id: "sock-2", key: "k2", name: "Bob", inLobby: true }),
+        ],
+      },
+    }).state;
+    assert.equal(state.phase, "LOBBY");
+    assert.equal(state.matchWinnerRole, null);
+    assert.equal(state.matchForfeit, false);
+    assert.equal(state.selfForfeited, false);
+  });
+
+  it("updates host flags across roomPlayers on host_update", () => {
+    let { state } = joinDuelRoom();
+    state = applyServerEvent(state, {
+      type: "room_state",
+      payload: {
+        phase: "LOBBY",
+        players: [
+          makePlayer({ key: "k1", isHost: true }),
+          makePlayer({ id: "sock-2", key: "k2", name: "Bob", isHost: false }),
+        ],
+      },
+    }).state;
+    assert.equal(isHostPlayer(state), true);
+
+    state = applyServerEvent(state, {
+      type: "host_update",
+      payload: { hostKey: "k2", hostId: "sock-2" },
+    }).state;
+    assert.equal(isHostPlayer(state), false);
+    assert.equal(state.roomPlayers[0].isHost, false);
+    assert.equal(state.roomPlayers[1].isHost, true);
+  });
+});
+
+describe("roomClient: Duel Sprint & Blitz Match flow and effects", () => {
+  it("runs Countdown -> Pick -> Race -> Round Result -> Match Over with win SFX and confetti", () => {
+    let { state } = joinDuelRoom("p1", GAME_MODES.DUEL_BLITZ);
+
+    state = applyServerEvent(state, {
+      type: "pre_game",
+      payload: { endsAt: 1000 },
+    }).state;
+    assert.equal(state.phase, "PRE");
+
+    state = applyServerEvent(state, {
+      type: "pick_start",
+      payload: { endsAt: 2000, round: 1 },
+    }).state;
+    assert.equal(state.phase, "PICKING");
+    assert.equal(state.currentRound, 1);
+
+    state = applyServerEvent(state, {
+      type: "round_start",
+      payload: { letters: ["A", "E"], endsAt: 3000, round: 1 },
+    }).state;
+    assert.equal(state.phase, "RACING");
+    assert.deepEqual(state.activeLetters, ["A", "E"]);
+
+    const claim = applyServerEvent(
+      state,
+      {
+        type: "word_claimed",
+        payload: {
+          role: "p1",
+          word: "apple",
+          points: 3,
+          scores: { p1: 3, p2: 0 },
+          claimedWords: [{ word: "apple", role: "p1", points: 3 }],
+          round: 1,
+        },
+      },
+      { entryId: 100 }
+    );
+    state = claim.state;
+    assert.deepEqual(claim.effects, [{ type: "playSfx", sound: "point" }]);
+    assert.equal(state.battleLog[0].text, "APPLE +3");
+    assert.equal(state.battleLog[0].by, "me");
+
+    const fail = applyServerEvent(
+      state,
+      {
+        type: "attempt_failed",
+        payload: { playerId: "sock-1", text: "ax", reason: "Too short" },
+      },
+      { entryId: 101 }
+    );
+    state = fail.state;
+    assert.equal(state.battleLog[1].by, "me");
+    assert.equal(state.battleLog[1].rawText, "ax");
+    assert.equal(state.battleLog[1].text, "ax (Too short)");
+
+    const over = applyServerEvent(state, {
+      type: "match_over",
+      payload: {
+        winnerRole: "p1",
+        winningWord: "apple",
+        points: 3,
+        scores: { p1: 3, p2: 0 },
+      },
+    });
+    assert.equal(over.state.phase, "GAME_OVER");
+    assert.equal(over.state.matchWins.me, 1);
+    assert.deepEqual(over.effects, [
+      { type: "playSfx", sound: "win" },
+      { type: "confetti" },
+    ]);
+  });
+
+  it("marks selfForfeited only when forfeitedRole matches myRole", () => {
+    const { state } = joinDuelRoom("p1");
+    const selfForfeit = applyServerEvent(state, {
+      type: "match_over",
+      payload: { winnerRole: "p2", forfeit: true, forfeitedRole: "p1" },
+    });
+    assert.equal(selfForfeit.state.selfForfeited, true);
+    assert.equal(canReturnToLobby(selfForfeit.state), false);
+
+    const oppForfeit = applyServerEvent(state, {
+      type: "match_over",
+      payload: { winnerRole: "p1", forfeit: true, forfeitedRole: "p2" },
+    });
+    assert.equal(oppForfeit.state.selfForfeited, false);
+    assert.equal(canReturnToLobby(oppForfeit.state), true);
+  });
+
+  it("schedules and clears opponentTyping timeout", () => {
+    const { state } = joinDuelRoom();
+    const typingOn = applyServerEvent(state, {
+      type: "opponent_typing",
+      payload: { typing: true },
+    });
+    assert.equal(typingOn.state.opponentTyping, true);
+    assert.deepEqual(typingOn.effects, [
+      { type: "cancelTypingClear" },
+      { type: "scheduleTypingClear", delayMs: 850 },
+    ]);
+
+    const timedOut = applyServerEvent(typingOn.state, {
+      type: "opponent_typing_timeout",
+    });
+    assert.equal(timedOut.state.opponentTyping, false);
+  });
+});
+
+describe("roomClient: Royale unified roomPlayers and Rejoin hydration", () => {
+  it("updates unified roomPlayers on Royale match_over leaderboard", () => {
+    let { state } = joinDuelRoom("p1", GAME_MODES.ROYALE);
+    state = applyServerEvent(state, {
+      type: "royale_state_update",
+      payload: {
+        phase: "RACING",
+        players: [
+          makePlayer({ id: "sock-1", key: "k1", name: "Alice", isHost: true }),
+          makePlayer({ id: "sock-2", key: "k2", name: "Bob", isHost: false }),
+        ],
+      },
+    }).state;
+
+    const over = applyServerEvent(state, {
+      type: "match_over",
+      payload: {
+        leaderboard: [
+          { id: "sock-2", key: "k2", name: "Bob", score: 15 },
+          { id: "sock-1", key: "k1", name: "Alice", score: 10 },
+        ],
+      },
+    });
+    assert.equal(over.state.phase, "GAME_OVER");
+    assert.equal(over.state.roomPlayers.length, 2);
+    assert.equal(over.state.roomPlayers[0].name, "Bob");
+    assert.equal(over.state.roomPlayers[0].score, 15);
+    assert.equal(over.state.roomPlayers[1].isHost, true);
+    assert.equal(isSelfPlayer(over.state, over.state.roomPlayers[1]), true);
+  });
+
+  it("hydrates Match state on sync_state and restores phase deadline on match_resumed", () => {
+    let { state } = joinDuelRoom();
+    state = applyServerEvent(state, {
+      type: "sync_state",
+      payload: {
+        phase: "RACING",
+        letters: ["C", "T"],
+        paused: true,
+        pausedRemainingMs: 12000,
+        preEndsAt: null,
+        pickEndsAt: null,
+        roundEndsAt: null,
+        resultEndsAt: null,
+        rematch: null,
+      },
+    }).state;
+    assert.equal(state.phase, "RACING");
+    assert.equal(state.matchPaused, true);
+    assert.equal(state.pausedRemainingMs, 12000);
+
+    state = applyServerEvent(state, {
+      type: "match_resumed",
+      payload: { phase: "RACING", endsAt: 99000 },
+    }).state;
+    assert.equal(state.matchPaused, false);
+    assert.equal(state.pausedRemainingMs, null);
+    assert.equal(state.roundEndsAt, 99000);
+  });
+});
+
+describe("roomClient: outgoing player actions", () => {
+  it("keeps state on leaveMatch during active Match but resets on leaveMatch in LOBBY", () => {
+    let { state } = joinDuelRoom();
+    state = applyServerEvent(state, {
+      type: "round_start",
+      payload: { letters: ["A", "B"], endsAt: 5000 },
+    }).state;
+
+    const duringRace = applyPlayerAction(state, { type: "leaveMatch" });
+    assert.equal(duringRace.state.roomCode, "ABCD");
+    assert.deepEqual(duringRace.effects, [
+      { type: "clearSession" },
+      { type: "emit", event: "leave_room", payload: { roomCode: "ABCD" } },
+    ]);
+
+    const inLobby = applyPlayerAction(joinDuelRoom().state, {
+      type: "leaveMatch",
+    });
+    assert.equal(inLobby.state.roomCode, "");
+    assert.deepEqual(inLobby.effects, [
+      { type: "emit", event: "leave_room", payload: { roomCode: "ABCD" } },
+      { type: "clearSession" },
+    ]);
+  });
+
+  it("blocks submitLetter and submitWord while matchPaused and optimistically locks letter when active", () => {
+    let { state } = joinDuelRoom();
+    state = applyServerEvent(state, {
+      type: "match_paused",
+      payload: { remainingMs: 5000 },
+    }).state;
+
+    assert.deepEqual(
+      applyPlayerAction(state, { type: "submitLetter", letter: "S" }).effects,
+      []
+    );
+    assert.deepEqual(
+      applyPlayerAction(state, { type: "submitWord", word: "star" }).effects,
+      []
+    );
+
+    const active = applyServerEvent(state, {
+      type: "match_resumed",
+      payload: { phase: "PICKING", endsAt: 8000 },
+    }).state;
+    const picked = applyPlayerAction(active, {
+      type: "submitLetter",
+      letter: "S",
+    });
+    assert.equal(picked.state.lockedLetter, "S");
+    assert.deepEqual(picked.effects, [
+      {
+        type: "emit",
+        event: "submit_letter",
+        payload: { roomCode: "ABCD", playerKey: "k1", letter: "S" },
+      },
+    ]);
+
+    const submitted = applyPlayerAction(active, {
+      type: "submitWord",
+      word: "star",
+    });
+    assert.deepEqual(submitted.effects, [
+      {
+        type: "emit",
+        event: "submit_word",
+        payload: { roomCode: "ABCD", playerKey: "k1", word: "star" },
+      },
+      {
+        type: "emit",
+        event: "typing_stop",
+        payload: { roomCode: "ABCD", playerKey: "k1" },
+      },
+    ]);
+  });
+
+  it("clears pendingMatch and emits decline_match on declineMatch", () => {
+    let state = createInitialRoomState();
+    state = applyServerEvent(state, {
+      type: "match_found",
+      payload: { matchId: "m-1", expiresAt: 10000, windowMs: 10000 },
+    }).state;
+    const declined = applyPlayerAction(state, { type: "declineMatch" });
+    assert.equal(declined.state.pendingMatch, null);
+    assert.deepEqual(declined.effects, [
+      { type: "emit", event: "decline_match", payload: { matchId: "m-1" } },
+    ]);
+  });
+});
+
+describe("roomClient: absorbed selectors", () => {
+  it("hides Return to Lobby for Quick Match and for the player who forfeited", () => {
+    assert.equal(
+      canReturnToLobby({ isQuickMatch: false, selfForfeited: false }),
+      true
+    );
+    assert.equal(
+      canReturnToLobby({ isQuickMatch: false, selfForfeited: true }),
+      false
+    );
+    assert.equal(
+      canReturnToLobby({ isQuickMatch: true, selfForfeited: false }),
+      false
+    );
+  });
+
+  it("treats a missing opponent after Leave as disconnected and disables Quick Match Rematch", () => {
+    const me = makePlayer({ id: "sock-1", key: "k1", connected: true });
+    const opp = makePlayer({ id: "sock-2", key: "k2", connected: true });
+
+    assert.equal(
+      isOpponentConnected({
+        roomPlayers: [me, opp],
+        playerKey: "k1",
+        mySocketId: "sock-1",
+      }),
+      true
+    );
+    assert.equal(
+      canRequestRematch(
+        {
+          isQuickMatch: true,
+          matchForfeit: false,
+          roomPlayers: [me, opp],
+          playerKey: "k1",
+          mySocketId: "sock-1",
+        },
+        false
+      ),
+      true
+    );
+
+    // Opponent clicked Leave at Match Over -> removed from roomPlayers
+    assert.equal(
+      isOpponentConnected({
+        roomPlayers: [me],
+        playerKey: "k1",
+        mySocketId: "sock-1",
+      }),
+      false
+    );
+    assert.equal(
+      canRequestRematch(
+        {
+          isQuickMatch: true,
+          matchForfeit: false,
+          roomPlayers: [me],
+          playerKey: "k1",
+          mySocketId: "sock-1",
+        },
+        false
+      ),
+      false
+    );
+
+    // Already requested rematch or forfeited
+    assert.equal(
+      canRequestRematch(
+        {
+          isQuickMatch: true,
+          matchForfeit: false,
+          roomPlayers: [me, opp],
+          playerKey: "k1",
+          mySocketId: "sock-1",
+        },
+        true
+      ),
+      false
+    );
+    assert.equal(
+      canRequestRematch(
+        {
+          isQuickMatch: true,
+          matchForfeit: true,
+          roomPlayers: [me, opp],
+          playerKey: "k1",
+          mySocketId: "sock-1",
+        },
+        false
+      ),
+      false
+    );
+  });
+
+  it("gates Host start on min/max players, everyone in Lobby, and everyone Ready", () => {
+    assert.deepEqual(
+      getRoomStartEligibility([{ inLobby: true, ready: true }], 2, 2),
+      { canStart: false, disabledReason: "Need at least 2 players (1/2)" }
+    );
+    assert.deepEqual(
+      getRoomStartEligibility(
+        [
+          { inLobby: true, ready: true },
+          { inLobby: false, ready: false },
+        ],
+        2,
+        2
+      ),
+      {
+        canStart: false,
+        disabledReason: "Waiting for 1 player to return to Lobby",
+      }
+    );
+    assert.deepEqual(
+      getRoomStartEligibility(
+        [
+          { inLobby: true, ready: true },
+          { inLobby: true, ready: false },
+        ],
+        2,
+        2
+      ),
+      { canStart: false, disabledReason: "Waiting for 1 player to ready up" }
+    );
+    assert.deepEqual(
+      getRoomStartEligibility(
+        [
+          { inLobby: true, ready: true },
+          { inLobby: true, ready: true },
+        ],
+        2,
+        2
+      ),
+      { canStart: true, disabledReason: "" }
+    );
+  });
+});

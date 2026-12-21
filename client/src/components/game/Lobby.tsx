@@ -10,14 +10,17 @@ import {
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { GAME_MODES, isDuelMode } from "../../types";
-import { getRoomStartEligibility } from "../../utils/gamePredicates";
+import {
+  getRoomStartEligibility,
+  isHostPlayer,
+  isSelfPlayer,
+} from "../../state/roomClient";
 import type {
   GameMode,
   GameState,
   MatchSettings,
   SettingRange,
 } from "../../types";
-import { socket } from "../../socketClient";
 
 interface Props {
   playerName: string;
@@ -63,21 +66,11 @@ export function Lobby({
   const [queueTime, setQueueTime] = useState(0);
   const [offerNow, setOfferNow] = useState(() => Date.now());
   const [acceptedMatchId, setAcceptedMatchId] = useState<string | null>(null);
-  const [onlineCount, setOnlineCount] = useState(0);
 
   const hasAccepted = Boolean(
     state.pendingMatch && acceptedMatchId === state.pendingMatch.matchId
   );
   const isQueuing = queueStarted && !state.pendingMatch && !state.roomCode;
-
-  useEffect(() => {
-    const onCount = (c: number) => setOnlineCount(c);
-    socket.on("online_count", onCount);
-    socket.emit("request_online_count");
-    return () => {
-      socket.off("online_count", onCount);
-    };
-  }, []);
 
   useEffect(() => {
     if (!isQueuing) return;
@@ -196,9 +189,7 @@ export function Lobby({
     const isRoyale = state.mode === GAME_MODES.ROYALE;
     const isBlitz = state.mode === GAME_MODES.DUEL_BLITZ;
     const isDuelSprint = isDuelMode(state.mode) && !isBlitz;
-    const isHost =
-      Boolean(state.hostKey && state.hostKey === state.playerKey) ||
-      Boolean(state.hostId && state.hostId === socket.id);
+    const isHost = isHostPlayer(state);
     const settings = state.matchSettings;
     const limits = state.settingsLimits;
     const duelMaxPlayers = state.maxPlayersByMode?.[GAME_MODES.DUEL_SPRINT];
@@ -210,9 +201,7 @@ export function Lobby({
     const { canStart, disabledReason: startDisabledReason } =
       getRoomStartEligibility(connectedPlayers, minPlayers, maxPlayers);
 
-    const me = players.find(
-      (p) => p.key === state.playerKey || p.id === socket.id
-    );
+    const me = players.find((p) => isSelfPlayer(state, p));
     const meReady = Boolean(me?.ready);
 
     const updateNumericSetting = (key: keyof MatchSettings, value: number) => {
@@ -401,7 +390,7 @@ export function Lobby({
               </div>
               <div className="space-y-2">
                 {players.map((p) => {
-                  const isMe = p.key === state.playerKey || p.id === socket.id;
+                  const isMe = isSelfPlayer(state, p);
                   const playerIsHost =
                     p.isHost ||
                     Boolean(state.hostKey && p.key === state.hostKey);
@@ -592,7 +581,9 @@ export function Lobby({
       <div className="w-full max-w-md relative">
         <div className="absolute -top-10 right-4 flex items-center gap-2 text-slate-500/80">
           <Users size={16} />
-          <span className="font-bold font-mono text-sm">{onlineCount}</span>
+          <span className="font-bold font-mono text-sm">
+            {state.onlineCount}
+          </span>
         </div>
 
         <div className="rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 backdrop-blur px-6 py-8 shadow-2xl relative overflow-hidden transition-colors">

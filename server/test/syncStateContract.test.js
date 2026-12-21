@@ -1,6 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { MODES, PHASES } = require("../src/constants");
+const { getMatchSnapshot } = require("../src/match");
 const RoomManager = require("../src/roomManager");
 const { createFakeIo } = require("./helpers/fakeIo");
 
@@ -153,5 +154,68 @@ describe("Duel sync_state per-phase contract", () => {
 
     RoomManager.handleLeaveRoom(io, room.code, room, s1.id);
     RoomManager.handleLeaveRoom(io, room.code, room, s2.id);
+  });
+});
+
+describe("Royale sync_state contract", () => {
+  it("resolves roundResult.winnerName on Rejoin during Royale ROUND_RESULT", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+
+    const { io, makeSocket, eventsBySocket } = createFakeIo();
+    const sAlice = makeSocket("r-alice-0");
+    const sBob = makeSocket("r-bob-0");
+    const sCara = makeSocket("r-cara-0");
+
+    const room = RoomManager.createHostRoom(io, sAlice, {
+      mode: MODES.ROYALE,
+      name: "Alice",
+    });
+    RoomManager.joinRoomByCode(io, sBob, room.code, "Bob");
+    RoomManager.joinRoomByCode(io, sCara, room.code, "Cara");
+    for (const p of room.players) {
+      RoomManager.toggleReady(io, room.code, room, p.key);
+    }
+    RoomManager.startMatch(io, room.code, room, sAlice.id, { rounds: 2 });
+
+    const { countdownMs, raceMs } = getMatchSnapshot(room.match).settings;
+    // Force Letter Pair ["S", "E"] for deterministic Race Answer
+    const seq = [18 / 26, 4 / 26];
+    let idx = 0;
+    const randMock = t.mock.method(
+      Math,
+      "random",
+      () => seq[idx++ % seq.length]
+    );
+    t.mock.timers.tick(countdownMs);
+    randMock.mock.restore();
+    assert.equal(RoomManager.computePhase(room), PHASES.RACING);
+    assert.deepEqual(getMatchSnapshot(room.match).letterPair, ["S", "E"]);
+
+    const aliceKey = room.players[0].key;
+    const bobKey = room.players[1].key;
+    RoomManager.submitRoyaleWord(io, room.code, room, aliceKey, "STONE");
+
+    // Advance past Race timeout into ROUND_RESULT
+    t.mock.timers.tick(raceMs);
+    assert.equal(RoomManager.computePhase(room), PHASES.ROUND_RESULT);
+
+    // Bob drops and rejoins during ROUND_RESULT
+    sBob.leave(room.code);
+    RoomManager.handleDisconnect(io, room.code, room, sBob.id);
+    const sBobRejoin = makeSocket("r-bob-1");
+    sBobRejoin.join(room.code);
+    RoomManager.handleRejoin(io, sBobRejoin, room.code, room, bobKey);
+
+    const sync = eventsBySocket
+      .get(sBobRejoin.id)
+      .find((e) => e.event === "sync_state");
+    assert.ok(sync, "expected sync_state on Royale Rejoin");
+    assert.equal(sync.payload.phase, PHASES.ROUND_RESULT);
+    assert.equal(sync.payload.roundResult.winnerName, "Alice");
+    assert.equal(sync.payload.roundResult.word, "stone");
+
+    RoomManager.handleLeaveRoom(io, room.code, room, sAlice.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, sBobRejoin.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, sCara.id);
   });
 });

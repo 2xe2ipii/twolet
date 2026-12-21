@@ -1,7 +1,7 @@
 import { Volume2, VolumeX, Trophy, Clock, LogOut } from "lucide-react";
 import { getDuelPerspective } from "../../types";
 import type { GameState } from "../../types";
-import { socket } from "../../socketClient";
+import { isSelfPlayer } from "../../state/roomClient";
 
 export function GameHUD({
   state,
@@ -45,11 +45,11 @@ export function GameHUD({
 
   // --- ROYALE HUD ---
   if (state.mode === "ROYALE") {
-    const sorted = [...state.royalePlayers].sort((a, b) => b.score - a.score);
-    const myIndex = sorted.findIndex((p) => p.id === socket.id);
+    const sorted = [...state.roomPlayers].sort((a, b) => b.score - a.score);
+    const myIndex = sorted.findIndex((p) => isSelfPlayer(state, p));
 
     const myRank = myIndex !== -1 ? myIndex + 1 : "-";
-    const totalPlayers = state.royalePlayers.length;
+    const totalPlayers = state.roomPlayers.length;
     const maxRounds = state.matchSettings?.rounds ?? state.totalRounds;
 
     // FIX: Added items-center

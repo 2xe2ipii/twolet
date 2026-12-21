@@ -112,6 +112,7 @@ export interface PendingMatch {
 export interface LogEntry {
   id: number;
   text: string;
+  rawText?: string;
   by: "me" | "opp" | "p1" | "p2";
   isError: boolean;
   reason?: string;
@@ -128,6 +129,8 @@ export interface RoundResultData {
 
 export interface GameState {
   phase: GamePhase;
+  mySocketId: string | null;
+  onlineCount: number;
   roomCode: string;
   playerKey: string;
   myRole: "p1" | "p2" | null;
@@ -146,8 +149,7 @@ export interface GameState {
   rematchStatus: RematchStatus | null;
   pendingMatch: PendingMatch | null;
 
-  // Royale Specific
-  royalePlayers: RoomPlayer[];
+  // Round Progress (Royale & Duel Blitz)
   currentRound: number;
   totalRounds: number;
 

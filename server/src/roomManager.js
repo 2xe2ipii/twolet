@@ -29,7 +29,8 @@ const {
   MATCH_PHASES,
   createMatch,
   act,
-  hasMatchForfeit,
+  getMatchSnapshot,
+  isPlayerForfeited,
   renameMatchPlayer,
 } = require("./match");
 
@@ -107,11 +108,9 @@ const createPlayerEntry = (id, name, overrides = {}) => ({
 
 // Duel seat/role helpers derived from unified players array
 const duelOrderKeys = (room) => {
-  if (room.match && isDuelMode(room.mode)) {
-    return [
-      room.match.players[0]?.key || null,
-      room.match.players[1]?.key || null,
-    ];
+  const snap = getMatchSnapshot(room?.match);
+  if (snap && isDuelMode(room.mode)) {
+    return [snap.players[0]?.key || null, snap.players[1]?.key || null];
   }
   return [room.players[0]?.key || null, room.players[1]?.key || null];
 };
@@ -165,10 +164,11 @@ const duelRematch = (room) => {
 };
 
 const duelScores = (room) => {
-  if (!room.match) return { p1: 0, p2: 0 };
+  const snap = getMatchSnapshot(room?.match);
+  if (!snap) return { p1: 0, p2: 0 };
   const [p1Key, p2Key] = duelOrderKeys(room);
-  const p1 = room.match.players.find((p) => p.key === p1Key);
-  const p2 = room.match.players.find((p) => p.key === p2Key);
+  const p1 = snap.players.find((p) => p.key === p1Key);
+  const p2 = snap.players.find((p) => p.key === p2Key);
   return { p1: p1 ? p1.score : 0, p2: p2 ? p2.score : 0 };
 };
 
@@ -182,9 +182,13 @@ const WIRE_PHASE_BY_MATCH_PHASE = {
 
 // Phase computation
 const computePhase = (room) => {
-  if (!room || !room.match) return PHASES.LOBBY;
-  return WIRE_PHASE_BY_MATCH_PHASE[room.match.phase] || PHASES.LOBBY;
+  const snap = getMatchSnapshot(room?.match);
+  if (!snap) return PHASES.LOBBY;
+  return WIRE_PHASE_BY_MATCH_PHASE[snap.phase] || PHASES.LOBBY;
 };
+
+const isMatchActive = (room) =>
+  Boolean(getMatchSnapshot(room?.match)?.isActive);
 
 // -------------------- Host & Broadcast Helpers --------------------
 
@@ -220,9 +224,9 @@ const transferHostIfNeeded = (io, room) => {
 };
 
 const serializePlayers = (room) => {
-  const m = room.match;
+  const snap = getMatchSnapshot(room.match);
   return room.players.map((p) => {
-    const mp = m ? m.players.find((x) => x.key === p.key) : null;
+    const mp = snap ? snap.players.find((x) => x.key === p.key) : null;
     return {
       id: p.id,
       key: p.key,
@@ -251,9 +255,9 @@ const serializeClaimedWords = (room, claimedWords) =>
   }));
 
 const buildRoomStatePayload = (room) => {
-  const m = room.match;
+  const snap = getMatchSnapshot(room.match);
   const phase = computePhase(room);
-  const activeSettings = m ? m.settings : room.settings;
+  const activeSettings = snap ? snap.settings : room.settings;
 
   return {
     code: room.code,
@@ -266,17 +270,17 @@ const buildRoomStatePayload = (room) => {
     settingsLimits: MATCH_SETTINGS_LIMITS,
     maxPlayersByMode: MAX_PLAYERS_BY_MODE,
     players: serializePlayers(room),
-    round: m ? m.round : 0,
+    round: snap ? snap.round : 0,
     totalRounds: activeSettings.rounds ?? 0,
-    letters: m ? m.letterPair : [],
+    letters: snap ? snap.letterPair : [],
     ...(room.mode === MODES.DUEL_BLITZ
-      ? { claimedWords: serializeClaimedWords(room, m?.claimedWords) }
+      ? { claimedWords: serializeClaimedWords(room, snap?.claimedWords) }
       : {}),
-    draw: Boolean(m && m.draw),
-    roundEndsAt: phase === PHASES.RACING ? m.phaseEndsAt : null,
-    resultEndsAt: phase === PHASES.ROUND_RESULT ? m.phaseEndsAt : null,
-    preEndsAt: phase === PHASES.PRE ? m.phaseEndsAt : null,
-    pickEndsAt: phase === PHASES.PICKING ? m.phaseEndsAt : null,
+    draw: Boolean(snap && snap.draw),
+    roundEndsAt: phase === PHASES.RACING ? snap.phaseEndsAt : null,
+    resultEndsAt: phase === PHASES.ROUND_RESULT ? snap.phaseEndsAt : null,
+    preEndsAt: phase === PHASES.PRE ? snap.phaseEndsAt : null,
+    pickEndsAt: phase === PHASES.PICKING ? snap.phaseEndsAt : null,
   };
 };
 
@@ -294,7 +298,7 @@ const broadcastRoomState = (io, room) => {
 };
 
 const buildSyncStatePayload = (room, player) => {
-  const m = room.match;
+  const snap = getMatchSnapshot(room.match);
   const rawPhase = computePhase(room);
   const phase =
     rawPhase === PHASES.GAME_OVER && !room.isQuickMatch && player.inLobby
@@ -302,8 +306,10 @@ const buildSyncStatePayload = (room, player) => {
       : rawPhase;
   const isDuel = isDuelMode(room.mode);
   const role = isDuel ? roleOfKey(room, player.key) : null;
-  const myMatchPlayer = m ? m.players.find((p) => p.key === player.key) : null;
-  const activeSettings = m ? m.settings : room.settings;
+  const myMatchPlayer = snap
+    ? snap.players.find((p) => p.key === player.key)
+    : null;
+  const activeSettings = snap ? snap.settings : room.settings;
 
   return {
     code: room.code,
@@ -317,7 +323,7 @@ const buildSyncStatePayload = (room, player) => {
     settingsLimits: MATCH_SETTINGS_LIMITS,
     maxPlayersByMode: MAX_PLAYERS_BY_MODE,
     roomPlayers: serializePlayers(room),
-    round: m ? m.round : 0,
+    round: snap ? snap.round : 0,
     totalRounds: activeSettings.rounds ?? 0,
     ...(isDuel
       ? {
@@ -330,45 +336,46 @@ const buildSyncStatePayload = (room, player) => {
           rematch: null,
         }),
     matchOver: phase === PHASES.GAME_OVER,
-    winnerRole: isDuel && m && m.winner ? roleOfKey(room, m.winner) : null,
-    forfeit: m ? hasMatchForfeit(m) : false,
-    winningWord: m ? m.winningWord || "" : "",
-    winningPoints: m ? m.winningPoints : null,
-    draw: Boolean(m && m.draw),
-    preEndsAt: phase === PHASES.PRE ? m.phaseEndsAt : null,
-    pickEndsAt: phase === PHASES.PICKING ? m.phaseEndsAt : null,
-    roundEndsAt: phase === PHASES.RACING ? m.phaseEndsAt : null,
-    resultEndsAt: phase === PHASES.ROUND_RESULT ? m.phaseEndsAt : null,
+    winnerRole:
+      isDuel && snap && snap.winnerKey ? roleOfKey(room, snap.winnerKey) : null,
+    forfeit: Boolean(snap && snap.forfeit),
+    winningWord: snap ? snap.winningWord : "",
+    winningPoints: snap ? snap.winningPoints : null,
+    draw: Boolean(snap && snap.draw),
+    preEndsAt: phase === PHASES.PRE ? snap.phaseEndsAt : null,
+    pickEndsAt: phase === PHASES.PICKING ? snap.phaseEndsAt : null,
+    roundEndsAt: phase === PHASES.RACING ? snap.phaseEndsAt : null,
+    resultEndsAt: phase === PHASES.ROUND_RESULT ? snap.phaseEndsAt : null,
     roundResult:
-      phase === PHASES.ROUND_RESULT
+      phase === PHASES.ROUND_RESULT && snap?.roundResult
         ? isDuel
           ? room.mode === MODES.DUEL_BLITZ
             ? {
                 winnerRole: null,
                 word: null,
                 points: null,
-                claimedWords: serializeClaimedWords(room, m.claimedWords),
-                round: m.round,
+                claimedWords: serializeClaimedWords(room, snap.claimedWords),
+                round: snap.round,
               }
             : {
-                winnerRole: m.roundWinnerKey
-                  ? roleOfKey(room, m.roundWinnerKey)
+                winnerRole: snap.roundResult.winnerKey
+                  ? roleOfKey(room, snap.roundResult.winnerKey)
                   : null,
-                word: m.roundWinningWord,
-                points: m.roundWinnerPoints,
+                word: snap.roundResult.word,
+                points: snap.roundResult.points,
               }
           : {
-              winnerName: m.roundWinnerName ?? null,
-              word: m.roundWinningWord ?? null,
-              points: m.roundWinnerPoints ?? null,
+              winnerName: snap.roundResult.winnerName,
+              word: snap.roundResult.word,
+              points: snap.roundResult.points,
             }
         : null,
-    paused: Boolean(m && m.paused),
-    pausedRemainingMs: m ? m.pausedRemainingMs : null,
+    paused: Boolean(snap && snap.paused),
+    pausedRemainingMs: snap ? snap.pausedRemainingMs : null,
     lockedLetter: myMatchPlayer ? myMatchPlayer.pickedLetter : null,
-    letters: m ? m.letterPair : [],
+    letters: snap ? snap.letterPair : [],
     ...(room.mode === MODES.DUEL_BLITZ
-      ? { claimedWords: serializeClaimedWords(room, m?.claimedWords) }
+      ? { claimedWords: serializeClaimedWords(room, snap?.claimedWords) }
       : {}),
   };
 };
@@ -465,7 +472,7 @@ const joinRoomByCode = (io, socket, rawCode, username) => {
     return true;
   }
 
-  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+  if (isMatchActive(room)) {
     socket.emit("error_message", "Match already in progress");
     return false;
   }
@@ -755,12 +762,13 @@ const applyMatchResult = (
   { match, effects },
   { broadcast = true } = {}
 ) => {
-  const prevPhase = room.match?.phase || null;
+  const prevPhase = getMatchSnapshot(room.match)?.phase || null;
   room.match = match;
+  const nextSnap = getMatchSnapshot(match);
   if (
     !room.isQuickMatch &&
     prevPhase !== MATCH_PHASES.MATCH_OVER &&
-    match.phase === MATCH_PHASES.MATCH_OVER
+    nextSnap?.phase === MATCH_PHASES.MATCH_OVER
   ) {
     room.players.forEach((p) => {
       p.inLobby = false;
@@ -821,7 +829,7 @@ const updateRoomSettings = (
     return false;
   }
 
-  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+  if (isMatchActive(room)) {
     io.to(requesterId).emit(
       "error_message",
       "Cannot change settings during a match"
@@ -873,7 +881,7 @@ const startMatch = (io, code, room, requesterId, overrides = {}) => {
     }
     return false;
   }
-  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
+  if (isMatchActive(room)) return false;
 
   if (!requesterId || room.hostId !== requesterId) {
     if (requesterId) {
@@ -973,14 +981,12 @@ const startRoyaleGame = (io, code, room, requesterId = null, config = {}) => {
 
 // Quick Match skips the Lobby, so clients send their names during Countdown.
 const isQuickMatchCountdown = (room) =>
-  room.isQuickMatch && room.match?.phase === MATCH_PHASES.COUNTDOWN;
+  room.isQuickMatch &&
+  getMatchSnapshot(room.match)?.phase === MATCH_PHASES.COUNTDOWN;
 
 const setPlayerName = (io, room, playerKey, name) => {
   if (!room) return;
-  const namesLocked =
-    room.match &&
-    room.match.phase !== MATCH_PHASES.MATCH_OVER &&
-    !isQuickMatchCountdown(room);
+  const namesLocked = isMatchActive(room) && !isQuickMatchCountdown(room);
   if (namesLocked) return;
   const clean = cleanPlayerName(name);
   if (!clean) return;
@@ -1026,7 +1032,7 @@ const returnToLobby = (
     }
     return false;
   }
-  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
+  if (isMatchActive(room)) return false;
   if (!me || !me.connected) return false;
 
   me.inLobby = true;
@@ -1054,7 +1060,7 @@ const toggleReady = (
     }
     return false;
   }
-  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
+  if (isMatchActive(room)) return false;
   if (!me || !me.connected || !me.inLobby) return false;
 
   me.ready = !me.ready;
@@ -1123,8 +1129,9 @@ const handleRematchRequest = (
   }
 
   if (!isDuelMode(room.mode)) return false;
-  if (!room.match || room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
-  if (hasMatchForfeit(room.match)) return false;
+  const snap = getMatchSnapshot(room.match);
+  if (!snap || snap.isActive) return false;
+  if (snap.forfeit) return false;
 
   const connected = getConnectedPlayers(room);
   if (connected.length < room.settings.minPlayers) return false;
@@ -1177,7 +1184,7 @@ const handleLeaveRoom = (io, code, room, socketId) => {
   }
 
   // Active Match -> Forfeit, send Match Over to leaver, stop sending future Match messages
-  if (room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+  if (isMatchActive(room)) {
     player.connected = false;
 
     if (isDuelMode(room.mode)) {
@@ -1271,7 +1278,7 @@ const handleDisconnect = (io, code, room, socketId) => {
   }
 
   // Active Match: dispatch Drop (15s grace managed by Match module for both Duel & Royale)
-  if (room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+  if (isMatchActive(room)) {
     dispatchMatchAction(
       io,
       code,
@@ -1299,19 +1306,20 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
   }
 
   if (room.match) {
-    if (room.match.players.some((p) => p.key === player.key && p.forfeited)) {
+    if (isPlayerForfeited(room.match, player.key)) {
       socket.leave(code);
       socket.emit("rejoin_failed", "You forfeited this match");
       return;
     }
 
-    if (room.match.phase !== MATCH_PHASES.MATCH_OVER) {
+    if (isMatchActive(room)) {
       const result = act(
         room.match,
         { type: "Rejoin", playerKey: player.key },
         Date.now()
       );
-      const updatedPlayer = result.match.players.find(
+      const nextSnap = getMatchSnapshot(result.match);
+      const updatedPlayer = nextSnap?.players.find(
         (mp) => mp.key === player.key
       );
       if (!updatedPlayer || updatedPlayer.forfeited) {
@@ -1333,7 +1341,7 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
         playerKey: player.key,
         hostKey: room.hostKey,
         hostId: room.hostId,
-        settings: room.match.settings,
+        settings: nextSnap.settings,
         isQuickMatch: room.isQuickMatch,
       });
 
@@ -1348,6 +1356,7 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
   socket.join(room.code);
   transferHostIfNeeded(io, room);
 
+  const matchSnap = getMatchSnapshot(room.match);
   socket.emit("rejoined_room", {
     code: room.code,
     mode: room.mode,
@@ -1355,7 +1364,7 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
     playerKey: player.key,
     hostKey: room.hostKey,
     hostId: room.hostId,
-    settings: room.match ? room.match.settings : room.settings,
+    settings: matchSnap ? matchSnap.settings : room.settings,
     isQuickMatch: room.isQuickMatch,
   });
 

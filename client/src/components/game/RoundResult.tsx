@@ -222,18 +222,19 @@ export function RoundResult({ state }: { state: GameState }) {
   }
 
   // --- ROYALE LOGIC ---
-  const sortedPlayers = [...state.royalePlayers].sort(
+  const sortedPlayers = [...state.roomPlayers].sort(
     (a, b) => b.score - a.score
   );
 
   // FIX: Handle undefined roundPoints with '|| 0'
   const maxPoints = Math.max(
-    ...state.royalePlayers.map((p) => p.roundPoints || 0)
+    0,
+    ...state.roomPlayers.map((p) => p.roundPoints || 0)
   );
 
   const roundWinnerId =
     maxPoints > 0
-      ? state.royalePlayers.find((p) => p.roundPoints === maxPoints)?.id
+      ? state.roomPlayers.find((p) => p.roundPoints === maxPoints)?.id
       : null;
 
   // Countdown Logic

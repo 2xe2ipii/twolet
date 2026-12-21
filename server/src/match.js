@@ -1085,12 +1085,63 @@ function act(match, action, now, deps = {}) {
   return noOp(match);
 }
 
+function isPlayerForfeited(match, playerKey) {
+  if (!match || !playerKey) return false;
+  return match.players.some((p) => p.key === playerKey && Boolean(p.forfeited));
+}
+
+function getMatchSnapshot(match) {
+  if (!match) return null;
+  const phase = match.phase;
+  return {
+    mode: match.mode,
+    phase,
+    isActive: phase !== MATCH_PHASES.MATCH_OVER,
+    settings: match.settings,
+    round: match.round,
+    letterPair: match.letterPair,
+    claimedWords: match.claimedWords,
+    phaseEndsAt: match.phaseEndsAt,
+    paused: Boolean(match.paused),
+    pausedRemainingMs: match.pausedRemainingMs ?? null,
+    winnerKey: match.winner ?? null,
+    winningWord: match.winningWord || "",
+    winningPoints: match.winningPoints ?? null,
+    draw: Boolean(match.draw),
+    forfeit: hasMatchForfeit(match),
+    roundResult:
+      phase === MATCH_PHASES.ROUND_RESULT
+        ? {
+            winnerKey: match.roundWinnerKey ?? null,
+            winnerName: resolveWinnerName(match),
+            word: match.roundWinningWord ?? null,
+            points: match.roundWinnerPoints ?? null,
+          }
+        : null,
+    players: match.players.map((p) => ({
+      key: p.key,
+      name: p.name,
+      score: p.score,
+      connected: Boolean(p.connected),
+      forfeited: Boolean(p.forfeited),
+      pickedLetter: p.pickedLetter ?? null,
+      finishedRound: Boolean(p.finishedRound),
+      roundPoints: p.roundPoints ?? 0,
+      roundBasePoints: p.roundBasePoints ?? 0,
+      roundLengthBonus: p.roundLengthBonus ?? 0,
+      roundWord: p.roundWord ?? null,
+    })),
+  };
+}
+
 module.exports = {
   MATCH_MODES,
   MATCH_PHASES,
   createMatch,
   act,
   calculateDuelPoints,
+  getMatchSnapshot,
   hasMatchForfeit,
+  isPlayerForfeited,
   renameMatchPlayer,
 };

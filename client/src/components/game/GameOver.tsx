@@ -3,10 +3,10 @@ import {
   canRequestRematch,
   canReturnToLobby,
   isOpponentConnected,
-} from "../../utils/gamePredicates";
+  isSelfPlayer,
+} from "../../state/roomClient";
 import type { GameState } from "../../types";
 import { Crown, Medal, Scale } from "lucide-react";
-import { socket } from "../../socketClient";
 
 export function GameOver({
   state,
@@ -21,7 +21,7 @@ export function GameOver({
 }) {
   // --- ROYALE GAME OVER ---
   if (state.mode === "ROYALE") {
-    const sorted = [...state.royalePlayers].sort((a, b) => b.score - a.score);
+    const sorted = [...state.roomPlayers].sort((a, b) => b.score - a.score);
     const topScore = sorted[0]?.score || 0;
 
     // Find all players who tied for first
@@ -70,7 +70,7 @@ export function GameOver({
         {/* LEADERBOARD LIST */}
         <div className="w-full max-w-2xl space-y-3">
           {sorted.map((p, idx) => {
-            const isMe = p.id === socket.id;
+            const isMe = isSelfPlayer(state, p);
             const displayRank =
               sorted.findIndex((s) => s.score === p.score) + 1;
 
@@ -181,10 +181,10 @@ export function GameOver({
 
   // --- DUEL (SPRINT & BLITZ) MATCH OVER ---
   const { isP1, myScore, oppScore, oppName } = getDuelPerspective(state);
-  const oppConnected = isOpponentConnected(state, socket.id);
+  const oppConnected = isOpponentConnected(state);
   const meReady = isP1 ? state.rematchStatus?.p1 : state.rematchStatus?.p2;
   const oppReady = isP1 ? state.rematchStatus?.p2 : state.rematchStatus?.p1;
-  const rematchAllowed = canRequestRematch(state, Boolean(meReady), socket.id);
+  const rematchAllowed = canRequestRematch(state, Boolean(meReady));
   const isDraw = state.matchDraw && !state.matchForfeit;
   const iWon =
     !isDraw &&

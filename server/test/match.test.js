@@ -2,7 +2,14 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { MODES, REJOIN_GRACE_MS } = require("../src/constants");
 const { buildMatchSettings } = require("../src/matchSettings");
-const { MATCH_MODES, MATCH_PHASES, createMatch, act } = require("../src/match");
+const {
+  MATCH_MODES,
+  MATCH_PHASES,
+  createMatch,
+  act,
+  getMatchSnapshot,
+  isPlayerForfeited,
+} = require("../src/match");
 
 const duelSettings = () => buildMatchSettings(MODES.DUEL);
 
@@ -2553,5 +2560,51 @@ describe("Match (Duel Blitz)", () => {
         },
       },
     ]);
+  });
+});
+
+describe("Match read projection (getMatchSnapshot & isPlayerForfeited)", () => {
+  it("resolves roundResult.winnerName in Royale ROUND_RESULT and tracks forfeit status", () => {
+    const settings = buildMatchSettings(MODES.ROYALE, { rounds: 2 });
+    const players = [
+      { key: "p1", name: "Alice" },
+      { key: "p2", name: "Bob" },
+      { key: "p3", name: "Cara" },
+    ];
+    let { match } = createMatch(MATCH_MODES.ROYALE, settings, players, 0);
+    const letters = ["S", "E"];
+    let i = 0;
+    match = act(match, { type: "Wake" }, settings.countdownMs, {
+      randomLetter: () => letters[i++ % letters.length],
+    }).match;
+    match = act(
+      match,
+      { type: "Attempt", playerKey: "p1", word: "stone" },
+      settings.countdownMs + 500
+    ).match;
+    match = act(
+      match,
+      { type: "Wake" },
+      settings.countdownMs + settings.raceMs
+    ).match;
+
+    const snap = getMatchSnapshot(match);
+    assert.equal(snap.phase, MATCH_PHASES.ROUND_RESULT);
+    assert.equal(snap.isActive, true);
+    assert.deepEqual(snap.roundResult, {
+      winnerKey: "p1",
+      winnerName: "Alice",
+      word: "stone",
+      points: null,
+    });
+    assert.equal(isPlayerForfeited(match, "p2"), false);
+
+    match = act(
+      match,
+      { type: "Leave", playerKey: "p2" },
+      settings.countdownMs + settings.raceMs + 100
+    ).match;
+    assert.equal(isPlayerForfeited(match, "p2"), true);
+    assert.equal(getMatchSnapshot(match).forfeit, true);
   });
 });
