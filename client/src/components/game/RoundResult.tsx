@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react";
 import { getDuelPerspective, isDuelMode } from "../../types";
 import type { ClaimedWord, GameState } from "../../types";
+import { isSelfPlayer } from "../../state/roomClient";
+import { Owlet } from "../ui/Owlet";
+import { OWLET_LINES } from "../../utils/owletPose";
+import {
+  FuseTimer,
+  PaperCard,
+  Ransom,
+  Tape,
+  TornBubble,
+} from "../ui/CollagePrimitives";
 
 interface BlitzSummaryColumn {
   key: string;
@@ -8,16 +18,15 @@ interface BlitzSummaryColumn {
   roundPts: number;
   totalScore: number;
   claims: ClaimedWord[];
-  borderClass: string;
-  accentTextClass: string;
+  cardBg: string;
   chipClass: string;
+  tilt: number;
   truncateLabel?: boolean;
 }
 
 export function RoundResult({ state }: { state: GameState }) {
   const [now, setNow] = useState(() => Date.now());
 
-  // Update time for the countdown bar
   useEffect(() => {
     const i = setInterval(() => setNow(Date.now()), 50);
     return () => clearInterval(i);
@@ -39,6 +48,13 @@ export function RoundResult({ state }: { state: GameState }) {
     const myRoundPts = myClaims.reduce((sum, c) => sum + c.points, 0);
     const oppRoundPts = oppClaims.reduce((sum, c) => sum + c.points, 0);
 
+    const owletPose =
+      myRoundPts > oppRoundPts
+        ? "cheer"
+        : myRoundPts < oppRoundPts
+          ? "sulk"
+          : "smug";
+
     const columns: BlitzSummaryColumn[] = [
       {
         key: "me",
@@ -46,10 +62,9 @@ export function RoundResult({ state }: { state: GameState }) {
         roundPts: myRoundPts,
         totalScore: myScore,
         claims: myClaims,
-        borderClass: "border-emerald-300 dark:border-emerald-500/40",
-        accentTextClass: "text-emerald-600 dark:text-emerald-400",
-        chipClass:
-          "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
+        cardBg: "bg-[#FFFDF7]",
+        chipClass: "bg-[#FFE066] text-neutral-900",
+        tilt: -1,
       },
       {
         key: "opp",
@@ -57,10 +72,9 @@ export function RoundResult({ state }: { state: GameState }) {
         roundPts: oppRoundPts,
         totalScore: oppScore,
         claims: oppClaims,
-        borderClass: "border-red-300 dark:border-red-500/40",
-        accentTextClass: "text-red-600 dark:text-red-400",
-        chipClass:
-          "bg-red-50 dark:bg-red-500/10 text-red-800 dark:text-red-200",
+        cardBg: "bg-[#F7B2BD]/85",
+        chipClass: "bg-[#FFFDF7] text-[#7a1030]",
+        tilt: 1,
         truncateLabel: true,
       },
     ];
@@ -69,53 +83,64 @@ export function RoundResult({ state }: { state: GameState }) {
       ? Math.max(0, state.resultEndsAt - now)
       : 0;
     const roundResultMs = state.matchSettings?.roundResultMs;
-    const progressPercent = roundResultMs
-      ? Math.min(100, (timeLeft / roundResultMs) * 100)
-      : 0;
+    const ratio = roundResultMs ? Math.min(1, timeLeft / roundResultMs) : 0;
     const secondsLeft = Math.ceil(timeLeft / 1000);
 
     return (
-      <div className="fixed inset-0 z-[100] bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-xl flex flex-col items-center justify-center p-4 transition-colors">
-        <div className="w-full max-w-2xl flex flex-col max-h-[90vh] space-y-6">
-          <div className="shrink-0 text-center space-y-1">
-            <div className="text-emerald-600 dark:text-emerald-400 font-black tracking-widest uppercase text-sm">
+      <div className="fixed inset-0 z-[100] kraft-board flex flex-col items-center justify-center p-4">
+        <div className="w-full max-w-2xl flex flex-col max-h-[90vh] space-y-5">
+          <div className="shrink-0 text-center space-y-2">
+            <div className="inline-block rotate-[-1deg] bg-[#111] text-[#FFE066] px-3 py-0.5 font-black tracking-widest uppercase text-xs font-typewriter">
               ROUND {roundNum} COMPLETE
             </div>
-            <h2 className="text-4xl md:text-5xl text-slate-900 dark:text-white font-black italic tracking-tighter">
-              ROUND SUMMARY
-            </h2>
+            <div>
+              <Ransom
+                text="ROUND SUMMARY"
+                size="text-2xl sm:text-3xl"
+                pad="px-1.5 py-1"
+              />
+            </div>
+            <div className="flex items-center justify-center pt-1">
+              <Owlet pose={owletPose} size={76} />
+              <div className="-ml-2 -mt-3">
+                <TornBubble
+                  tail="left"
+                  text={OWLET_LINES[owletPose]}
+                  tilt={2}
+                />
+              </div>
+            </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-4 custom-scrollbar">
+          <div className="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-4 px-1 py-1 custom-scrollbar">
             {columns.map((col) => (
               <div
                 key={col.key}
-                className={`rounded-2xl border ${col.borderClass} bg-white/80 dark:bg-slate-900/70 p-4 space-y-3`}
+                className={`border-2 border-neutral-900 shadow-[4px_5px_0_rgba(0,0,0,.22)] p-4 space-y-3 ${col.cardBg}`}
+                style={{ transform: `rotate(${col.tilt}deg)` }}
               >
-                <div className="flex items-end justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
+                <div className="flex items-end justify-between border-b-2 border-dashed border-neutral-900/20 pb-2">
                   <div>
                     <div
-                      className={`text-[10px] font-black uppercase tracking-widest ${col.accentTextClass}${col.truncateLabel ? " truncate max-w-[140px]" : ""}`}
+                      className={`text-[10px] font-black uppercase tracking-widest text-neutral-600 font-typewriter${col.truncateLabel ? " truncate max-w-[140px]" : ""}`}
                     >
                       {col.label}
                     </div>
-                    <div
-                      className={`text-xl font-black ${col.accentTextClass} tabular-nums`}
-                    >
+                    <div className="text-xl font-black text-neutral-900 tabular-nums font-typewriter">
                       +{col.roundPts} {col.roundPts === 1 ? "PT" : "PTS"}
                     </div>
                   </div>
                   <div className="text-right">
-                    <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-neutral-500">
                       TOTAL
                     </div>
-                    <div className="text-2xl font-black text-slate-900 dark:text-white leading-none tabular-nums">
+                    <div className="text-3xl font-abril text-neutral-900 leading-none tabular-nums">
                       {col.totalScore}
                     </div>
                   </div>
                 </div>
                 {col.claims.length === 0 ? (
-                  <div className="text-xs font-bold text-slate-400 uppercase tracking-wider py-2 text-center">
+                  <div className="text-xs font-bold text-neutral-500 uppercase tracking-wider py-2 text-center font-typewriter">
                     No words claimed
                   </div>
                 ) : (
@@ -123,7 +148,7 @@ export function RoundResult({ state }: { state: GameState }) {
                     {col.claims.map((c, idx) => (
                       <div
                         key={`${c.word}-${idx}`}
-                        className={`flex items-center justify-between px-3 py-1.5 rounded-xl ${col.chipClass} text-sm font-black`}
+                        className={`flex items-center justify-between px-3 py-1.5 shadow-[2px_2px_0_rgba(0,0,0,.15)] text-sm font-black font-typewriter ${col.chipClass}`}
                       >
                         <span className="uppercase">{c.word}</span>
                         <span className="font-mono text-xs tabular-nums">
@@ -139,19 +164,14 @@ export function RoundResult({ state }: { state: GameState }) {
 
           <div className="shrink-0 w-full max-w-md mx-auto space-y-2">
             <div className="flex justify-between items-end px-1">
-              <div className="text-slate-400 text-xs font-bold uppercase tracking-[0.2em]">
+              <div className="text-neutral-700 text-xs font-black uppercase tracking-[0.2em] font-typewriter">
                 Next Round
               </div>
-              <div className="text-emerald-600 dark:text-emerald-400 font-mono font-black text-xl tabular-nums">
+              <div className="text-neutral-900 font-mono font-black text-xl tabular-nums">
                 {secondsLeft}s
               </div>
             </div>
-            <div className="h-3 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden border border-slate-300 dark:border-slate-700">
-              <div
-                className="h-full bg-emerald-500 transition-all duration-100 ease-linear"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
+            <FuseTimer ratio={ratio} urgent={secondsLeft <= 2} />
           </div>
         </div>
       </div>
@@ -166,49 +186,57 @@ export function RoundResult({ state }: { state: GameState }) {
     const isMe = winner === state.myRole;
     const noPoint = !winner;
 
-    // Light Mode: Pastels (Emerald-100 / Red-100)
-    // Dark Mode: Deep (Emerald-950 / Red-950)
-    let bgClass = "bg-slate-100 dark:bg-slate-900";
-    let textClass = "text-slate-400 dark:text-slate-500";
-
-    if (!noPoint) {
-      if (isMe) {
-        bgClass = "bg-emerald-100 dark:bg-emerald-950";
-        textClass = "text-emerald-600 dark:text-emerald-400";
-      } else {
-        bgClass = "bg-red-100 dark:bg-red-950";
-        textClass = "text-red-600 dark:text-red-400";
-      }
-    }
+    const owletPose = noPoint ? "laugh" : isMe ? "cheer" : "sulk";
+    const owletText = noPoint ? "Nobody?! Seriously?!" : OWLET_LINES[owletPose];
 
     return (
-      <div
-        className={`fixed inset-0 z-[100] flex flex-col items-center justify-center ${bgClass} transition-colors duration-500`}
-      >
-        <div className="text-center space-y-6 animate-in zoom-in-90 duration-300 px-4">
-          <div className="text-xs font-black tracking-[0.5em] uppercase text-slate-500/50 dark:text-white/50">
+      <div className="fixed inset-0 z-[100] kraft-board flex flex-col items-center justify-center p-4">
+        <PaperCard
+          tilt={isMe ? -1.5 : 1.5}
+          className="w-full max-w-lg border-neutral-900 px-6 py-8 text-center space-y-6"
+        >
+          <Tape className="-top-3 left-8 rotate-[-15deg]" />
+          <Tape className="-top-3 right-8 rotate-[15deg]" />
+
+          <div
+            className={`inline-block px-3 py-1 text-xs font-black tracking-[0.25em] uppercase font-typewriter ${
+              noPoint
+                ? "bg-neutral-900 text-[#FFE066]"
+                : isMe
+                  ? "bg-[#70C1B3] text-neutral-900"
+                  : "bg-[#F7B2BD] text-[#7a1030]"
+            }`}
+          >
             {noPoint ? "TIME UP" : isMe ? "POINT SCORED" : "OPPONENT SCORED"}
           </div>
+
+          <div className="flex items-center justify-center">
+            <Owlet pose={owletPose} size={110} />
+            <div className="-ml-2 -mt-4 max-w-[170px]">
+              <TornBubble tail="left" text={owletText} tilt={isMe ? -2 : 2} />
+            </div>
+          </div>
+
           {noPoint ? (
-            <div className="text-4xl md:text-6xl font-black text-slate-400 dark:text-slate-600">
-              NO WINNER
+            <div>
+              <Ransom text="NO WINNER" size="text-3xl sm:text-4xl" />
             </div>
           ) : (
-            <div className="bg-white/40 dark:bg-black/30 px-8 py-6 rounded-3xl border border-slate-900/5 dark:border-white/10 backdrop-blur-sm shadow-xl space-y-3">
-              <div
-                className={`text-5xl md:text-8xl font-black ${textClass} tracking-wider break-all`}
-              >
-                {result.word?.toUpperCase()}
+            <div className="space-y-3 pt-1">
+              <div>
+                <Ransom
+                  text={(result.word || "").toUpperCase()}
+                  size="text-3xl sm:text-5xl"
+                  pad="px-2 py-1.5"
+                />
               </div>
               {typeof result.points === "number" && result.points > 0 && (
-                <div className="flex items-center justify-center gap-2">
-                  <span
-                    className={`text-lg md:text-2xl font-black uppercase tracking-wider px-4 py-1 rounded-full bg-white/60 dark:bg-black/30 ${textClass} tabular-nums`}
-                  >
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <span className="text-lg font-black uppercase tracking-wider px-3.5 py-1 bg-[#FFE066] text-neutral-900 border-2 border-neutral-900 shadow-[2px_3px_0_rgba(0,0,0,.2)] font-rubik-mono tabular-nums">
                     +{result.points} {result.points === 1 ? "PT" : "PTS"}
                   </span>
                   {result.word && (
-                    <span className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                    <span className="text-xs font-bold uppercase tracking-widest text-neutral-600 font-typewriter">
                       {result.word.length} letters
                     </span>
                   )}
@@ -216,7 +244,7 @@ export function RoundResult({ state }: { state: GameState }) {
               )}
             </div>
           )}
-        </div>
+        </PaperCard>
       </div>
     );
   }
@@ -225,114 +253,106 @@ export function RoundResult({ state }: { state: GameState }) {
   const sortedPlayers = [...state.roomPlayers].sort(
     (a, b) => b.score - a.score
   );
-
-  // FIX: Handle undefined roundPoints with '|| 0'
   const maxPoints = Math.max(
     0,
     ...state.roomPlayers.map((p) => p.roundPoints || 0)
   );
-
   const roundWinnerId =
     maxPoints > 0
       ? state.roomPlayers.find((p) => p.roundPoints === maxPoints)?.id
       : null;
 
-  // Countdown Logic
+  const me = state.roomPlayers.find((p) => isSelfPlayer(state, p));
+  const owletPose = (me?.roundPoints ?? 0) > 0 ? "cheer" : "sulk";
+
   const timeLeft = state.resultEndsAt
     ? Math.max(0, state.resultEndsAt - now)
     : 0;
   const roundResultMs = state.matchSettings?.roundResultMs;
-  const progressPercent = roundResultMs
-    ? Math.min(100, (timeLeft / roundResultMs) * 100)
-    : 0;
+  const ratio = roundResultMs ? Math.min(1, timeLeft / roundResultMs) : 0;
   const secondsLeft = Math.ceil(timeLeft / 1000);
-  const pointsTable = state.matchSettings?.pointsTable;
 
   return (
-    <div className="fixed inset-0 z-[100] bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-xl flex flex-col items-center justify-center p-4 transition-colors">
+    <div className="fixed inset-0 z-[100] kraft-board flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-2xl flex flex-col max-h-[90vh]">
-        <div className="shrink-0 text-center mb-6 space-y-2">
-          <div className="text-emerald-600 dark:text-emerald-400 font-black tracking-widest uppercase text-sm">
+        <div className="shrink-0 text-center mb-4 space-y-2">
+          <div className="inline-block rotate-[-1deg] bg-[#111] text-[#FFE066] px-3 py-0.5 font-black tracking-widest uppercase text-xs font-typewriter">
             ROUND {state.currentRound} COMPLETE
           </div>
-          <h2 className="text-5xl text-slate-900 dark:text-white font-black italic tracking-tighter">
-            LEADERBOARD
-          </h2>
+          <div>
+            <Ransom
+              text="LEADERBOARD"
+              size="text-3xl sm:text-4xl"
+              pad="px-1.5 py-1"
+            />
+          </div>
+          <div className="flex items-center justify-center pt-1">
+            <Owlet pose={owletPose} size={74} />
+            <div className="-ml-2 -mt-3">
+              <TornBubble tail="left" text={OWLET_LINES[owletPose]} tilt={2} />
+            </div>
+          </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto bg-white/50 dark:bg-slate-900/50 rounded-3xl border border-slate-200 dark:border-slate-800 p-2 space-y-2 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto space-y-2.5 px-1 py-1 custom-scrollbar">
           {sortedPlayers.map((p, i) => {
             const isRoundWinner = p.id === roundWinnerId;
             const pts = p.roundPoints || 0;
             const basePts = p.roundBasePoints;
             const lengthBonus = p.roundLengthBonus ?? 0;
-            const rankPts = typeof basePts === "number" ? basePts : pts;
-
-            let ptsColor = "text-emerald-600 dark:text-emerald-400";
-            if (pointsTable && rankPts === pointsTable[0])
-              ptsColor = "text-amber-500 dark:text-yellow-400";
-            else if (pointsTable && rankPts === pointsTable[1])
-              ptsColor = "text-slate-400 dark:text-slate-300";
-            else if (pointsTable && rankPts === pointsTable[2])
-              ptsColor = "text-amber-700 dark:text-amber-600";
 
             return (
               <div
-                key={p.id}
-                className={`
-                   flex items-center justify-between p-4 rounded-2xl border transition-all
-                   ${
-                     isRoundWinner
-                       ? "bg-amber-50 dark:bg-yellow-500/10 border-amber-200 dark:border-yellow-500/50"
-                       : "bg-white dark:bg-slate-800/40 border-slate-100 dark:border-slate-700/50"
-                   }
-                   ${pts > 0 ? "opacity-100" : "opacity-60"}
-                 `}
+                key={p.id || p.key || p.name}
+                className={`flex items-center justify-between px-4 py-3 border-2 border-neutral-900 shadow-[3px_4px_0_rgba(0,0,0,.2)] ${
+                  isRoundWinner
+                    ? "bg-[#FFE066]"
+                    : pts > 0
+                      ? "bg-[#FFFDF7]"
+                      : "bg-[#FFFDF7]/70 opacity-75"
+                }`}
+                style={{
+                  transform: `rotate(${i % 2 === 0 ? -0.5 : 0.5}deg)`,
+                }}
               >
-                <div className="flex items-center gap-4">
-                  <div
-                    className={`font-mono font-black text-xl w-8 ${i < 3 ? "text-slate-900 dark:text-white" : "text-slate-400 dark:text-slate-600"}`}
-                  >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="font-abril text-2xl w-8 text-neutral-900 shrink-0">
                     #{i + 1}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <div
-                        className={`font-bold text-lg ${isRoundWinner ? "text-amber-900 dark:text-yellow-100" : "text-slate-700 dark:text-slate-200"}`}
-                      >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <div className="font-black text-base text-neutral-900 truncate font-typewriter">
                         {p.name}
                       </div>
                       {p.roundWord && (
-                        <span className="text-[10px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                        <span className="text-[10px] font-mono font-black uppercase tracking-wider px-2 py-0.5 bg-[#111] text-[#FFE066]">
                           {p.roundWord}
                         </span>
                       )}
                     </div>
                     {pts > 0 ? (
-                      <div
-                        className={`text-xs font-black uppercase tracking-wider tabular-nums ${ptsColor}`}
-                      >
+                      <div className="text-xs font-black uppercase tracking-wider tabular-nums text-[#247BA0]">
                         +{pts} PTS
                         {typeof basePts === "number" && (
-                          <span className="ml-1.5 font-bold text-slate-400 dark:text-slate-500 normal-case">
+                          <span className="ml-1.5 font-bold text-neutral-600 normal-case">
                             ({basePts} finish
                             {lengthBonus > 0 ? ` + ${lengthBonus} length` : ""})
                           </span>
                         )}
                       </div>
                     ) : (
-                      <div className="text-[10px] font-bold text-red-400/50 uppercase tracking-widest">
+                      <div className="text-[10px] font-bold text-[#7a1030]/70 uppercase tracking-widest font-typewriter">
                         NO WORD
                       </div>
                     )}
                   </div>
                 </div>
 
-                <div className="text-right">
-                  <div className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest">
+                <div className="text-right shrink-0">
+                  <div className="text-[10px] text-neutral-500 font-bold uppercase tracking-widest">
                     TOTAL
                   </div>
-                  <div className="text-3xl font-black text-slate-900 dark:text-white leading-none">
+                  <div className="text-3xl font-abril text-neutral-900 leading-none tabular-nums">
                     {p.score}
                   </div>
                 </div>
@@ -341,24 +361,17 @@ export function RoundResult({ state }: { state: GameState }) {
           })}
         </div>
 
-        {/* --- COUNTDOWN FOOTER --- */}
-        <div className="shrink-0 mt-6 w-full max-w-md mx-auto space-y-3">
+        {/* Countdown footer */}
+        <div className="shrink-0 mt-5 w-full max-w-md mx-auto space-y-2">
           <div className="flex justify-between items-end px-1">
-            <div className="text-slate-400 text-xs font-bold uppercase tracking-[0.2em]">
+            <div className="text-neutral-700 text-xs font-black uppercase tracking-[0.2em] font-typewriter">
               Next Round
             </div>
-            <div className="text-emerald-600 dark:text-emerald-400 font-mono font-black text-xl">
+            <div className="text-neutral-900 font-mono font-black text-xl tabular-nums">
               {secondsLeft}s
             </div>
           </div>
-
-          {/* Progress Bar */}
-          <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden border border-slate-300 dark:border-slate-700 relative shadow-inner">
-            <div
-              className="h-full bg-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.5)] transition-all duration-100 ease-linear"
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
+          <FuseTimer ratio={ratio} urgent={secondsLeft <= 2} />
         </div>
       </div>
     </div>

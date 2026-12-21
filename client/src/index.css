@@ -1,2 +1,230 @@
 @import "tailwindcss";
-@variant dark (&:where(.dark, .dark *));
+
+:root {
+  --kraft-board: #d8c3a0;
+  --paper-white: #fffdf7;
+  --ink-black: #1d1d1d;
+  --collage-coral: #f25f5c;
+  --collage-yellow: #ffe066;
+  --collage-blue: #247ba0;
+  --collage-mint: #70c1b3;
+  --collage-blush: #f7b2bd;
+  --collage-maroon: #7a1030;
+  --collage-tape: rgba(255, 243, 176, 0.82);
+}
+
+html,
+body {
+  background-color: var(--kraft-board);
+  color: var(--ink-black);
+}
+
+.kraft-board {
+  background-color: var(--kraft-board);
+  background-image:
+    radial-gradient(
+      circle at 20% 30%,
+      rgba(0, 0, 0, 0.05) 0 2px,
+      transparent 3px
+    ),
+    radial-gradient(
+      circle at 70% 60%,
+      rgba(0, 0, 0, 0.04) 0 2px,
+      transparent 3px
+    );
+  background-size:
+    23px 23px,
+    31px 31px;
+}
+
+.font-abril {
+  font-family: "Abril Fatface", Georgia, serif;
+}
+
+.font-bungee {
+  font-family: "Bungee", Impact, sans-serif;
+}
+
+.font-rubik-mono {
+  font-family: "Rubik Mono One", sans-serif;
+}
+
+.font-typewriter {
+  font-family: "Special Elite", "Courier New", monospace;
+}
+
+.torn-bubble-clip {
+  clip-path: polygon(
+    0 6%,
+    8% 0,
+    22% 5%,
+    40% 0,
+    58% 6%,
+    76% 0,
+    92% 5%,
+    100% 0,
+    98% 50%,
+    100% 100%,
+    84% 94%,
+    66% 100%,
+    48% 94%,
+    30% 100%,
+    12% 95%,
+    0 100%,
+    3% 50%
+  );
+}
+
+.torn-fuse-clip {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    97% 25%,
+    100% 50%,
+    96% 75%,
+    100% 100%,
+    0 100%
+  );
+}
+
+/* Native modal dialog scroll containment & backdrop */
+dialog.collage-dialog {
+  margin: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  max-width: calc(100vw - 2rem);
+  overflow: visible;
+}
+
+dialog.collage-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.collage-dialog::backdrop {
+  background: rgba(29, 22, 17, 0.58);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Custom paper-styled scrollbar */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: rgba(29, 22, 17, 0.08);
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(29, 22, 17, 0.35);
+}
+
+/* Owlet pose animations — opt in only when reduced motion is not preferred */
+@media (prefers-reduced-motion: no-preference) {
+  .owlet-bob {
+    animation: owlet-bob 2.4s ease-in-out infinite;
+  }
+  .owlet-tilt {
+    animation: owlet-perk 2.2s ease-in-out infinite;
+  }
+  .owlet-shake {
+    animation: owlet-shake 0.18s linear infinite;
+  }
+  .owlet-jump {
+    animation: owlet-jump 0.6s cubic-bezier(0.3, 1.6, 0.5, 1) infinite;
+  }
+  .owlet-wobble {
+    animation: owlet-wobble 0.35s ease-in-out infinite;
+  }
+  .owlet-slump {
+    animation: owlet-slump 2.8s ease-in-out infinite;
+  }
+  .owlet-bounce {
+    animation: owlet-bounce 0.9s ease-in-out infinite;
+  }
+}
+
+@keyframes owlet-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes owlet-perk {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1) rotate(0deg);
+  }
+  35% {
+    transform: translateY(-5px) scale(0.97, 1.04) rotate(-2deg);
+  }
+  65% {
+    transform: translateY(-2px) scale(1.02, 0.98) rotate(2deg);
+  }
+}
+
+@keyframes owlet-shake {
+  0% {
+    transform: translate(0, 0);
+  }
+  25% {
+    transform: translate(-3px, 1px);
+  }
+  50% {
+    transform: translate(3px, -1px);
+  }
+  75% {
+    transform: translate(-2px, -1px);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+@keyframes owlet-jump {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  30% {
+    transform: translateY(0) scale(1.08, 0.92);
+  }
+  60% {
+    transform: translateY(-16px) scale(0.95, 1.05);
+  }
+}
+
+@keyframes owlet-wobble {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+
+@keyframes owlet-slump {
+  0%,
+  100% {
+    transform: scale(1, 0.94) translateY(3px);
+  }
+  50% {
+    transform: scale(1, 0.9) translateY(5px);
+  }
+}
+
+@keyframes owlet-bounce {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-8px) rotate(3deg);
+  }
+}

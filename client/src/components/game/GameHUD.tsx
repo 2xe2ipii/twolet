@@ -5,12 +5,14 @@ import { isSelfPlayer } from "../../state/roomClient";
 
 export function GameHUD({
   state,
+  playerName,
   onSoundOpen,
   onLeaveClick,
   sfxMuted,
   musicMuted,
 }: {
   state: GameState;
+  playerName: string;
   onSoundOpen: () => void;
   onLeaveClick: () => void;
   sfxMuted: boolean;
@@ -24,10 +26,10 @@ export function GameHUD({
           e.stopPropagation();
           onSoundOpen();
         }}
-        className="p-3 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white transition shadow-sm border border-slate-200 dark:border-slate-700"
+        className="p-2.5 bg-[#FFFDF7] text-neutral-900 border-2 border-neutral-900 shadow-[2px_3px_0_rgba(0,0,0,.25)] hover:-translate-y-0.5 active:translate-y-0.5 transition-transform cursor-pointer"
         aria-label="Sound settings"
       >
-        {sfxMuted && musicMuted ? <VolumeX size={20} /> : <Volume2 size={20} />}
+        {sfxMuted && musicMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
       </button>
       <button
         type="button"
@@ -35,9 +37,9 @@ export function GameHUD({
           e.stopPropagation();
           onLeaveClick();
         }}
-        className="px-3 py-2 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 transition shadow-sm border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 text-xs font-bold"
+        className="px-3 py-2 bg-[#111] text-[#FFE066] border-2 border-neutral-900 shadow-[2px_3px_0_rgba(0,0,0,.25)] hover:-translate-y-0.5 active:translate-y-0.5 transition-transform flex items-center gap-1.5 text-xs font-black uppercase tracking-wider font-typewriter cursor-pointer"
       >
-        <LogOut size={16} />
+        <LogOut size={14} />
         <span>Leave</span>
       </button>
     </div>
@@ -52,40 +54,36 @@ export function GameHUD({
     const totalPlayers = state.roomPlayers.length;
     const maxRounds = state.matchSettings?.rounds ?? state.totalRounds;
 
-    // FIX: Added items-center
     return (
-      <div className="w-full px-4 pt-4 pb-2 relative z-20 flex justify-between items-center gap-4">
-        {/* Left: Round Info */}
-        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur rounded-2xl border border-slate-200 dark:border-slate-700 px-4 py-2 md:px-5 md:py-3 shadow-lg flex flex-col items-center min-w-[80px] md:min-w-[100px]">
-          <span className="text-[8px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
+      <div className="w-full px-4 pt-3 pb-1 relative z-20 flex justify-between items-start gap-3">
+        <div className="rotate-[-3deg] bg-[#111] text-[#FFE066] px-3 py-1.5 shadow-[3px_4px_0_rgba(0,0,0,.25)] min-w-[84px]">
+          <span className="text-[9px] font-black uppercase tracking-widest flex items-center gap-1 opacity-80 font-typewriter">
             <Clock size={10} /> Round
           </span>
           <div className="flex items-baseline gap-1">
-            <span className="text-2xl md:text-3xl font-black text-slate-900 dark:text-white leading-none">
+            <span className="text-3xl leading-none font-abril">
               {state.currentRound}
             </span>
-            <span className="text-xs md:text-sm font-bold text-slate-400 dark:text-slate-500">
-              / {maxRounds}
+            <span className="text-xs font-bold opacity-70 font-typewriter">
+              /{maxRounds}
             </span>
           </div>
         </div>
 
-        {/* Center: Controls */}
-        {controls}
+        <div className="pt-1">{controls}</div>
 
-        {/* Right: Rank Info */}
-        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur rounded-2xl border border-slate-200 dark:border-slate-700 px-4 py-2 md:px-5 md:py-3 shadow-lg flex flex-col items-center min-w-[80px] md:min-w-[100px]">
-          <span className="text-[8px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest flex items-center gap-1">
+        <div className="rotate-[3deg] bg-[#FFFDF7] text-neutral-900 px-3 py-1.5 shadow-[3px_4px_0_rgba(0,0,0,.25)] min-w-[84px] text-right">
+          <span className="text-[9px] font-black uppercase tracking-widest flex items-center justify-end gap-1 text-neutral-500 font-typewriter">
             <Trophy size={10} /> Rank
           </span>
-          <div className="flex items-baseline gap-1">
+          <div className="flex items-baseline justify-end gap-1">
             <span
-              className={`text-2xl md:text-3xl font-black leading-none ${myIndex === 0 ? "text-amber-500" : "text-emerald-500"}`}
+              className={`text-3xl leading-none font-abril ${myIndex === 0 ? "text-[#F25F5C]" : "text-neutral-900"}`}
             >
-              {myRank}
+              #{myRank}
             </span>
-            <span className="text-xs md:text-sm font-bold text-slate-400 dark:text-slate-500">
-              / {totalPlayers}
+            <span className="text-xs font-bold text-neutral-500 font-typewriter">
+              /{totalPlayers}
             </span>
           </div>
         </div>
@@ -99,36 +97,33 @@ export function GameHUD({
   const maxRounds = state.matchSettings?.rounds ?? state.totalRounds;
 
   return (
-    <div className="w-full px-4 pt-4 pb-2 relative z-20 flex justify-between items-center">
+    <div className="w-full px-4 pt-3 pb-1 relative z-20 flex justify-between items-start gap-2">
       <div className="flex-1 flex justify-start">
-        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur rounded-2xl border border-emerald-500/30 px-4 py-2 md:px-6 md:py-3 shadow-lg shadow-emerald-500/10">
-          <div className="text-[8px] md:text-[10px] font-black text-emerald-600/70 dark:text-emerald-400/70 uppercase tracking-widest">
-            YOU
+        <div className="rotate-[-4deg] bg-[#FFFDF7] px-3 py-1.5 shadow-[3px_4px_0_rgba(0,0,0,.25)] min-w-[74px]">
+          <div className="text-[10px] font-black uppercase tracking-widest text-neutral-500 max-w-[90px] truncate">
+            {playerName.trim() || "you"}
           </div>
-          <div className="text-3xl md:text-4xl font-black text-emerald-500 dark:text-emerald-400 leading-none">
+          <div className="text-4xl leading-none text-neutral-900 font-abril tabular-nums">
             {myScore}
           </div>
         </div>
       </div>
 
-      <div className="flex flex-col items-center gap-1.5">
+      <div className="flex flex-col items-center gap-1.5 pt-1">
         {controls}
         {isBlitz && maxRounds > 0 && (
-          <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-black uppercase tracking-widest text-slate-600 dark:text-slate-300 tabular-nums">
-            <Clock size={10} />
-            <span>
-              Round {Math.max(1, state.currentRound)} / {maxRounds}
-            </span>
+          <div className="rotate-[1.5deg] bg-[#111] text-[#FFE066] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-widest shadow-[2px_3px_0_rgba(0,0,0,.2)] font-typewriter tabular-nums">
+            Round {Math.max(1, state.currentRound)}/{maxRounds}
           </div>
         )}
       </div>
 
       <div className="flex-1 flex justify-end">
-        <div className="bg-white/90 dark:bg-slate-900/90 backdrop-blur rounded-2xl border border-red-500/30 px-4 py-2 md:px-6 md:py-3 shadow-lg shadow-red-500/10 text-right">
-          <div className="text-[8px] md:text-[10px] font-black text-red-600/70 dark:text-red-400/70 uppercase tracking-widest max-w-[80px] md:max-w-[100px] truncate">
+        <div className="rotate-[4deg] bg-[#F7B2BD] px-3 py-1.5 text-right shadow-[3px_4px_0_rgba(0,0,0,.25)] min-w-[74px]">
+          <div className="text-[10px] font-black uppercase tracking-widest text-[#7a1030] max-w-[90px] truncate">
             {oppName}
           </div>
-          <div className="text-3xl md:text-4xl font-black text-red-500 dark:text-red-400 leading-none">
+          <div className="text-4xl leading-none text-[#7a1030] font-abril tabular-nums">
             {oppScore}
           </div>
         </div>

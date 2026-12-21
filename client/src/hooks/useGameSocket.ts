@@ -143,10 +143,10 @@ export function useGameSocket(
   // Outgoing player actions
   // -------------------------
 
-  const createRoom = () =>
+  const createRoom = (mode: GameMode = GAME_MODES.DUEL_SPRINT) =>
     dispatchAction({
       type: "createRoom",
-      mode: GAME_MODES.DUEL_SPRINT,
+      mode,
       playerName: playerNameRef.current,
     });
 

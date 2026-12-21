@@ -11,24 +11,9 @@ import { Picking } from "./components/game/Picking";
 import { Racing } from "./components/game/Racing";
 import { RoundResult } from "./components/game/RoundResult";
 import { GameOver } from "./components/game/GameOver";
-import { Moon, Sun } from "lucide-react";
+import { Tape } from "./components/ui/CollagePrimitives";
 
 export default function App() {
-  const [theme, setTheme] = useState(
-    () => localStorage.getItem("wr_theme") || "dark"
-  );
-
-  useEffect(() => {
-    const root = window.document.documentElement;
-    root.classList.remove("light", "dark");
-    root.classList.add(theme);
-    localStorage.setItem("wr_theme", theme);
-  }, [theme]);
-
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
-  };
-
   const [playerName, setPlayerName] = useState(
     () => localStorage.getItem("wr_name") || ""
   );
@@ -42,7 +27,6 @@ export default function App() {
   const {
     state,
     createRoom,
-    createRoyaleRoom,
     joinRoom,
     updateRoomSettings,
     startMatch,
@@ -71,6 +55,7 @@ export default function App() {
     text: "",
   });
   const inputRef = useRef<HTMLInputElement>(null);
+  const leaveDialogRef = useRef<HTMLDialogElement>(null);
 
   const globalInput = inputState.phase === state.phase ? inputState.text : "";
   const setGlobalInput = (text: string) =>
@@ -79,6 +64,16 @@ export default function App() {
   const inActiveMatch = isActiveMatchPhase(state.phase);
   const isLeaveConfirmOpen = showLeaveConfirm && inActiveMatch;
 
+  useEffect(() => {
+    const dialog = leaveDialogRef.current;
+    if (!dialog) return;
+    if (isLeaveConfirmOpen) {
+      if (!dialog.open) dialog.showModal();
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [isLeaveConfirmOpen]);
+
   // Focus management
   useEffect(() => {
     const needsKeyboard =
@@ -86,6 +81,7 @@ export default function App() {
         state.phase === "PICKING" ||
         state.phase === "RACING") &&
       !isLeaveConfirmOpen &&
+      !showSound &&
       !state.matchPaused;
 
     if (needsKeyboard) {
@@ -102,7 +98,7 @@ export default function App() {
     } else {
       inputRef.current?.blur();
     }
-  }, [state.phase, isLeaveConfirmOpen, state.matchPaused]);
+  }, [state.phase, isLeaveConfirmOpen, showSound, state.matchPaused]);
 
   const wrap = (fn: () => void) => {
     armAudio();
@@ -138,7 +134,7 @@ export default function App() {
   };
 
   const ensureFocus = () => {
-    if (isLeaveConfirmOpen || state.matchPaused) return;
+    if (isLeaveConfirmOpen || showSound || state.matchPaused) return;
     if (["PRE", "PICKING", "RACING"].includes(state.phase)) {
       inputRef.current?.focus();
     }
@@ -159,7 +155,7 @@ export default function App() {
 
   const requireName = () => {
     if (!playerName.trim()) {
-      alert("Enter name");
+      addToast("Type your name first!");
       return false;
     }
     return true;
@@ -168,23 +164,9 @@ export default function App() {
   return (
     <div
       onClick={ensureFocus}
-      className="fixed inset-0 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-sans overflow-hidden flex flex-col transition-colors duration-300"
+      className="fixed inset-0 kraft-board text-neutral-900 font-sans overflow-hidden flex flex-col"
     >
       <ToastContainer toasts={toasts} />
-
-      {/* Theme Toggle - Hidden during game */}
-      {state.phase === "LOBBY" && (
-        <button
-          onClick={toggleTheme}
-          className="fixed top-4 right-4 z-[100] p-2 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-sm hover:scale-105 transition"
-        >
-          {theme === "dark" ? (
-            <Sun size={20} className="text-amber-400" />
-          ) : (
-            <Moon size={20} className="text-slate-600" />
-          )}
-        </button>
-      )}
 
       <form
         onSubmit={handleGlobalSubmit}
@@ -199,12 +181,12 @@ export default function App() {
           autoCapitalize="characters"
           spellCheck="false"
           style={{ fontSize: "16px" }}
-          // --- FIX: Force Focus on Blur during game ---
           onBlur={() => {
             const activePhases = ["PRE", "PICKING", "RACING"];
             if (
               activePhases.includes(state.phase) &&
               !isLeaveConfirmOpen &&
+              !showSound &&
               !state.matchPaused
             ) {
               setTimeout(() => inputRef.current?.focus(), 0);
@@ -218,41 +200,49 @@ export default function App() {
         <SoundPanel onClose={() => setShowSound(false)} {...audioProps} />
       )}
 
-      {isLeaveConfirmOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => e.stopPropagation()}
-          className="fixed inset-0 z-[200] bg-black/50 flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-6 shadow-2xl space-y-5 text-center">
-            <p className="text-base font-bold text-slate-900 dark:text-white">
-              Leave the Match? You&apos;ll forfeit
-            </p>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={() => wrap(() => setShowLeaveConfirm(false))}
-                className="flex-1 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => wrap(handleConfirmLeave)}
-                className="flex-1 py-2.5 rounded-xl bg-red-600 text-white font-bold text-sm hover:bg-red-700 transition"
-              >
-                Leave
-              </button>
-            </div>
+      <dialog
+        ref={leaveDialogRef}
+        aria-labelledby="leave-confirm-title"
+        onClose={() => {
+          if (leaveDialogRef.current) leaveDialogRef.current.returnValue = "";
+          setShowLeaveConfirm(false);
+        }}
+        onClick={(e) => e.stopPropagation()}
+        className="collage-dialog w-full max-w-sm"
+      >
+        <div className="relative bg-[#FFFDF7] border-2 border-neutral-900 p-6 shadow-[5px_6px_0_rgba(0,0,0,.35)] rotate-[-1deg] space-y-5 text-center">
+          <Tape className="-top-3 left-1/2 -translate-x-1/2 rotate-[3deg]" />
+          <h1
+            id="leave-confirm-title"
+            className="text-xl font-black text-neutral-900 font-typewriter pt-1"
+          >
+            Leave the Match? You&apos;ll forfeit.
+          </h1>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => wrap(() => setShowLeaveConfirm(false))}
+              className="flex-1 py-3 bg-[#FFE066] text-neutral-900 font-black text-sm uppercase tracking-wider shadow-[3px_4px_0_rgba(0,0,0,.25)] active:translate-y-0.5 font-rubik-mono cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => wrap(handleConfirmLeave)}
+              className="flex-1 py-3 bg-[#F25F5C] text-white font-black text-sm uppercase tracking-wider shadow-[3px_4px_0_rgba(0,0,0,.25)] active:translate-y-0.5 font-rubik-mono cursor-pointer"
+            >
+              Leave
+            </button>
           </div>
         </div>
-      )}
+      </dialog>
 
       {state.phase !== "LOBBY" && (
-        <div className="shrink-0 z-[110] w-full bg-white/80 dark:bg-slate-950/80 backdrop-blur-md border-b border-slate-200 dark:border-white/5 transition-colors">
+        <div className="shrink-0 z-[110] w-full">
           <GameHUD
             state={state}
+            playerName={playerName}
             onSoundOpen={() => wrap(() => setShowSound(true))}
             onLeaveClick={() => wrap(handleHudLeaveClick)}
             sfxMuted={audioProps.sfxMuted}
@@ -267,7 +257,7 @@ export default function App() {
           aria-live="polite"
           className="fixed inset-x-0 top-20 z-[105] flex justify-center px-4 pointer-events-none"
         >
-          <div className="rounded-xl bg-slate-900/90 dark:bg-slate-100/90 text-white dark:text-slate-900 px-5 py-2.5 text-sm font-bold shadow-lg">
+          <div className="relative bg-[#FFE066] text-neutral-900 border-2 border-neutral-900 px-5 py-2 text-sm font-black uppercase tracking-wider shadow-[3px_4px_0_rgba(0,0,0,.28)] rotate-[-1.5deg] font-typewriter">
             Opponent reconnecting...
           </div>
         </div>
@@ -275,13 +265,14 @@ export default function App() {
 
       <div className="flex-1 relative w-full flex flex-col justify-start min-h-0">
         {state.phase === "LOBBY" && (
-          <div className="h-full overflow-y-auto w-full pt-10">
+          <div className="h-full overflow-y-auto w-full">
             <Lobby
               playerName={playerName}
               setPlayerName={setPlayerName}
               state={state}
-              onCreate={() => requireName() && wrap(createRoom)}
-              createRoyaleRoom={() => requireName() && wrap(createRoyaleRoom)}
+              onCreate={(mode) => requireName() && wrap(() => createRoom(mode))}
+              canCreate={Boolean(playerName.trim())}
+              onRequireName={() => requireName()}
               onJoin={(code) =>
                 requireName() && !!code && wrap(() => joinRoom(code))
               }
@@ -314,7 +305,7 @@ export default function App() {
         )}
 
         {state.phase === "GAME_OVER" && (
-          <div className="h-full overflow-y-auto w-full pt-10">
+          <div className="h-full overflow-y-auto w-full">
             <GameOver
               state={state}
               onRematch={() => wrap(requestRematch)}
