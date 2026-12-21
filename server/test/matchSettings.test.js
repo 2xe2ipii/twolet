@@ -8,8 +8,8 @@ describe("buildMatchSettings", () => {
     const settings = buildMatchSettings(MODES.DUEL);
 
     assert.deepEqual(settings, {
-      scoreToWin: 10,
-      minAnswerLength: 5,
+      scoreToWin: 15,
+      minAnswerLength: 3,
       rounds: null,
       minPlayers: 2,
       maxPlayers: 2,
@@ -27,7 +27,7 @@ describe("buildMatchSettings", () => {
 
     assert.deepEqual(settings, {
       scoreToWin: null,
-      minAnswerLength: 4,
+      minAnswerLength: 3,
       rounds: 10,
       minPlayers: 2,
       maxPlayers: 10,
@@ -76,7 +76,7 @@ describe("buildMatchSettings", () => {
       raceMs: 1000,
     });
     assert.equal(duel.rounds, null);
-    assert.equal(duel.scoreToWin, 10);
+    assert.equal(duel.scoreToWin, 15);
     assert.equal(duel.raceMs, 20000);
 
     const royale = buildMatchSettings(MODES.ROYALE, {
@@ -86,7 +86,7 @@ describe("buildMatchSettings", () => {
     });
     assert.equal(royale.rounds, 20);
     assert.equal(royale.raceMs, 20000);
-    assert.equal(royale.minAnswerLength, 4);
+    assert.equal(royale.minAnswerLength, 3);
   });
 
   it("freezes the returned settings so they cannot change mid-Match", () => {

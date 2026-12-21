@@ -139,6 +139,7 @@ describe("Duel sync_state per-phase contract", () => {
     assert.deepEqual(res.payload.roundResult, {
       winnerRole: "p1",
       word: "stone",
+      points: 3,
     });
 
     RoomManager.handleLeaveRoom(io, s1, room.code, room);

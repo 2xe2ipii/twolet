@@ -128,6 +128,9 @@ const broadcastRoyaleState = (io, room) => {
       ready: p.ready,
       finishedRound: mp ? mp.finishedRound : false,
       roundPoints: mp ? mp.roundPoints : 0,
+      roundBasePoints: mp ? mp.roundBasePoints : 0,
+      roundLengthBonus: mp ? mp.roundLengthBonus : 0,
+      roundWord: mp ? mp.roundWord : null,
     };
   });
 
@@ -140,6 +143,7 @@ const broadcastRoyaleState = (io, room) => {
       : DEFAULT_MATCH_SETTINGS[MODES.ROYALE].rounds,
     settings: m ? m.settings : null,
     letters: m ? m.letterPair : [],
+    draw: Boolean(m && m.draw),
     roundEndsAt: phase === PHASES.RACING ? m.phaseEndsAt : null,
     resultEndsAt: phase === PHASES.ROUND_RESULT ? m.phaseEndsAt : null,
     preEndsAt: phase === PHASES.PRE ? m.phaseEndsAt : null,
@@ -352,6 +356,7 @@ const emitDuelMessage = (io, code, room, msg) => {
           ? roleOfKey(room, msg.payload.winnerKey)
           : null,
         word: msg.payload.word,
+        points: msg.payload.points,
         scores: {
           p1: msg.payload.scores[room.p1Key] ?? 0,
           p2: msg.payload.scores[room.p2Key] ?? 0,
@@ -378,10 +383,12 @@ const emitDuelMessage = (io, code, room, msg) => {
           ? roleOfKey(room, msg.payload.winnerKey)
           : null,
         winningWord: msg.payload.winningWord,
+        points: msg.payload.points,
         scores: {
           p1: msg.payload.scores[room.p1Key] ?? 0,
           p2: msg.payload.scores[room.p2Key] ?? 0,
         },
+        draw: Boolean(msg.payload.draw),
         forfeit: Boolean(msg.payload.forfeit),
         forfeitedRole: msg.payload.forfeitedBy
           ? roleOfKey(room, msg.payload.forfeitedBy)
@@ -426,6 +433,8 @@ const emitRoyaleMessage = (io, code, room, msg) => {
       target.emit("royale_submission", {
         playerId: royaleSocketIdOfKey(room, msg.payload.playerKey),
         points: msg.payload.points,
+        basePoints: msg.payload.basePoints,
+        lengthBonus: msg.payload.lengthBonus,
         rank: msg.payload.rank,
         word: msg.payload.word,
       });
@@ -446,6 +455,7 @@ const emitRoyaleMessage = (io, code, room, msg) => {
           name: entry.name,
           score: entry.score,
         })),
+        draw: Boolean(msg.payload.draw),
       };
       if (msg.payload.forfeit) {
         payload.forfeit = true;
@@ -831,6 +841,8 @@ const handleRejoin = (io, socket, code, room, role) => {
       ? updatedMatch.players.some((p) => p.forfeited)
       : false,
     winningWord: updatedMatch ? updatedMatch.winningWord || "" : "",
+    winningPoints: updatedMatch ? updatedMatch.winningPoints : null,
+    draw: Boolean(updatedMatch && updatedMatch.draw),
     ready: { p1: room.p1Ready, p2: room.p2Ready },
     preEndsAt: phase === PHASES.PRE ? updatedMatch.phaseEndsAt : null,
     pickEndsAt: phase === PHASES.PICKING ? updatedMatch.phaseEndsAt : null,
@@ -844,6 +856,7 @@ const handleRejoin = (io, socket, code, room, role) => {
               ? roleOfKey(room, updatedMatch.roundWinnerKey)
               : null,
             word: updatedMatch.roundWinningWord,
+            points: updatedMatch.roundWinnerPoints,
           }
         : null,
     paused: Boolean(updatedMatch && updatedMatch.paused),

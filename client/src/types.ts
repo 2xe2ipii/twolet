@@ -20,6 +20,9 @@ export interface RoyalePlayer {
   ready: boolean;
   finishedRound?: boolean;
   roundPoints?: number;
+  roundBasePoints?: number;
+  roundLengthBonus?: number;
+  roundWord?: string | null;
 }
 
 export interface Toast {
@@ -78,6 +81,7 @@ export interface RoundResultData {
   winnerRole?: "p1" | "p2" | null;
   winnerName?: string | null;
   word?: string | null;
+  points?: number | null;
 }
 
 export interface GameState {
@@ -111,7 +115,9 @@ export interface GameState {
   lockedLetter: string | null;
   battleLog: LogEntry[];
   matchWord: string;
+  matchPoints: number | null;
   matchWinnerRole: "p1" | "p2" | null;
+  matchDraw: boolean;
   matchForfeit: boolean;
   matchPaused: boolean;
   pausedRemainingMs: number | null;

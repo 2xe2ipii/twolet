@@ -41,7 +41,9 @@ describe("Duel Leave and Ghost-Match fix (RoomManager)", () => {
         payload: {
           winnerRole: "p2",
           winningWord: null,
+          points: null,
           scores: { p1: 0, p2: 0 },
+          draw: false,
           forfeit: true,
           forfeitedRole: "p1",
         },
@@ -53,7 +55,9 @@ describe("Duel Leave and Ghost-Match fix (RoomManager)", () => {
         payload: {
           winnerRole: "p2",
           winningWord: null,
+          points: null,
           scores: { p1: 0, p2: 0 },
+          draw: false,
           forfeit: true,
           forfeitedRole: "p1",
         },

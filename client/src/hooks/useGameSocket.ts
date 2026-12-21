@@ -38,7 +38,9 @@ export function useGameSocket(
     opponentTyping: false,
     roundResult: null,
     matchWord: "",
+    matchPoints: null,
     matchWinnerRole: null,
+    matchDraw: false,
     matchForfeit: false,
     matchPaused: false,
     pausedRemainingMs: null,
@@ -88,7 +90,9 @@ export function useGameSocket(
       lockedLetter: null,
       battleLog: [],
       matchWord: "",
+      matchPoints: null,
       matchWinnerRole: null,
+      matchDraw: false,
       matchForfeit: false,
       matchPaused: false,
       pausedRemainingMs: null,
@@ -289,7 +293,9 @@ export function useGameSocket(
         names: Names;
         scores: Scores;
         winningWord?: string | null;
+        winningPoints?: number | null;
         winnerRole?: "p1" | "p2" | null;
+        draw?: boolean;
         forfeit?: boolean;
         paused?: boolean;
         pausedRemainingMs?: number | null;
@@ -315,7 +321,10 @@ export function useGameSocket(
           names: s.names,
           scores: s.scores,
           matchWord: s.winningWord || "",
+          matchPoints:
+            typeof s.winningPoints === "number" ? s.winningPoints : null,
           matchWinnerRole: s.winnerRole ?? null,
+          matchDraw: Boolean(s.draw),
           matchForfeit: Boolean(s.forfeit),
           matchPaused: Boolean(s.paused),
           pausedRemainingMs:
@@ -396,7 +405,9 @@ export function useGameSocket(
           rematchStatus: null,
           roundResult: null,
           matchWord: "",
+          matchPoints: null,
           matchWinnerRole: null,
+          matchDraw: false,
           matchForfeit: false,
           matchPaused: false,
           pausedRemainingMs: null,
@@ -464,6 +475,7 @@ export function useGameSocket(
         winnerName?: string | null;
         winnerRole?: "p1" | "p2" | null;
         word?: string | null;
+        points?: number | null;
         scores?: Scores;
         round?: number;
       }) => {
@@ -497,13 +509,17 @@ export function useGameSocket(
         }
 
         // 1v1 Result
-        const { winnerRole, word, scores } = payload || {};
+        const { winnerRole, word, scores, points } = payload || {};
         updateState({
           phase: "ROUND_RESULT",
           resultEndsAt: endsAt,
           roundEndsAt: null,
           ...(scores ? { scores } : {}),
-          roundResult: { winnerRole, word },
+          roundResult: {
+            winnerRole,
+            word,
+            points: typeof points === "number" ? points : null,
+          },
           lockedLetter: null,
         });
 
@@ -522,8 +538,10 @@ export function useGameSocket(
           score: number;
         }>;
         forfeit?: boolean;
+        draw?: boolean;
         winnerRole?: "p1" | "p2" | null;
         winningWord?: string | null;
+        points?: number | null;
         scores?: Scores;
       }) => {
         if (!isInRoom()) return;
@@ -547,6 +565,7 @@ export function useGameSocket(
             mode: "ROYALE",
             phase: "GAME_OVER",
             royalePlayers: leaderboardPlayers,
+            matchDraw: Boolean(payload.draw),
             matchForfeit: Boolean(payload.forfeit),
             preEndsAt: null,
             pickEndsAt: null,
@@ -559,7 +578,8 @@ export function useGameSocket(
         }
 
         // 1v1 Match Over
-        const { winnerRole, winningWord, scores, forfeit } = payload || {};
+        const { winnerRole, winningWord, scores, forfeit, points, draw } =
+          payload || {};
         const won = winnerRole === stateRef.current.myRole;
         playSfx(won ? "win" : "lose");
         if (won)
@@ -569,7 +589,9 @@ export function useGameSocket(
           phase: "GAME_OVER",
           ...(scores ? { scores } : {}),
           matchWord: winningWord || "",
+          matchPoints: typeof points === "number" ? points : null,
           matchWinnerRole: winnerRole ?? null,
+          matchDraw: Boolean(draw),
           matchForfeit: Boolean(forfeit),
           matchPaused: false,
           pausedRemainingMs: null,
@@ -638,7 +660,9 @@ export function useGameSocket(
         scores,
         rematchStatus: null,
         matchWord: "",
+        matchPoints: null,
         matchWinnerRole: null,
+        matchDraw: false,
         matchForfeit: false,
         matchPaused: false,
         pausedRemainingMs: null,
@@ -671,6 +695,7 @@ export function useGameSocket(
         round?: number;
         totalRounds?: number;
         letters?: string[];
+        draw?: boolean;
         roundEndsAt?: number | null;
         resultEndsAt?: number | null;
         preEndsAt?: number | null;
@@ -680,7 +705,10 @@ export function useGameSocket(
         updateState({
           mode: "ROYALE",
           phase: nextPhase,
-          ...(nextPhase === "LOBBY" ? { matchForfeit: false } : {}),
+          ...(nextPhase === "LOBBY"
+            ? { matchForfeit: false, matchDraw: false }
+            : {}),
+          ...(typeof data.draw === "boolean" ? { matchDraw: data.draw } : {}),
           matchSettings:
             data.settings !== undefined
               ? data.settings
@@ -708,15 +736,27 @@ export function useGameSocket(
 
     socket.on(
       "royale_submission",
-      (data: { playerId: string; word: string; points: number }) => {
+      (data: {
+        playerId: string;
+        word: string;
+        points: number;
+        basePoints?: number;
+        lengthBonus?: number;
+      }) => {
         if (!isInRoom()) return;
         const player = stateRef.current.royalePlayers?.find(
           (p) => p.id === data.playerId
         );
         const name = player ? player.name : "Unknown";
+        const breakdown =
+          typeof data.basePoints === "number" &&
+          typeof data.lengthBonus === "number" &&
+          data.lengthBonus > 0
+            ? ` (+${data.points}: ${data.basePoints}+${data.lengthBonus})`
+            : ` (+${data.points})`;
         const entry: LogEntry = {
-          id: Date.now(),
-          text: `${name}: ${data.word} (+${data.points})`,
+          id: Date.now() + Math.random(),
+          text: `${name}: ${data.word.toUpperCase()}${breakdown}`,
           by: "p1",
           isError: false,
         };

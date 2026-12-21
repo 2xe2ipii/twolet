@@ -46,12 +46,26 @@ export function RoundResult({ state }: { state: GameState }) {
               NO WINNER
             </div>
           ) : (
-            <div className="bg-white/40 dark:bg-black/30 px-8 py-6 rounded-3xl border border-slate-900/5 dark:border-white/10 backdrop-blur-sm shadow-xl">
+            <div className="bg-white/40 dark:bg-black/30 px-8 py-6 rounded-3xl border border-slate-900/5 dark:border-white/10 backdrop-blur-sm shadow-xl space-y-3">
               <div
                 className={`text-5xl md:text-8xl font-black ${textClass} tracking-wider break-all`}
               >
                 {result.word?.toUpperCase()}
               </div>
+              {typeof result.points === "number" && result.points > 0 && (
+                <div className="flex items-center justify-center gap-2">
+                  <span
+                    className={`text-lg md:text-2xl font-black uppercase tracking-wider px-4 py-1 rounded-full bg-white/60 dark:bg-black/30 ${textClass} tabular-nums`}
+                  >
+                    +{result.points} {result.points === 1 ? "PT" : "PTS"}
+                  </span>
+                  {result.word && (
+                    <span className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                      {result.word.length} letters
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -101,13 +115,16 @@ export function RoundResult({ state }: { state: GameState }) {
           {sortedPlayers.map((p, i) => {
             const isRoundWinner = p.id === roundWinnerId;
             const pts = p.roundPoints || 0;
+            const basePts = p.roundBasePoints;
+            const lengthBonus = p.roundLengthBonus ?? 0;
+            const rankPts = typeof basePts === "number" ? basePts : pts;
 
             let ptsColor = "text-emerald-600 dark:text-emerald-400";
-            if (pointsTable && pts === pointsTable[0])
+            if (pointsTable && rankPts === pointsTable[0])
               ptsColor = "text-amber-500 dark:text-yellow-400";
-            else if (pointsTable && pts === pointsTable[1])
+            else if (pointsTable && rankPts === pointsTable[1])
               ptsColor = "text-slate-400 dark:text-slate-300";
-            else if (pointsTable && pts === pointsTable[2])
+            else if (pointsTable && rankPts === pointsTable[2])
               ptsColor = "text-amber-700 dark:text-amber-600";
 
             return (
@@ -130,16 +147,29 @@ export function RoundResult({ state }: { state: GameState }) {
                     #{i + 1}
                   </div>
                   <div>
-                    <div
-                      className={`font-bold text-lg ${isRoundWinner ? "text-amber-900 dark:text-yellow-100" : "text-slate-700 dark:text-slate-200"}`}
-                    >
-                      {p.name}
+                    <div className="flex items-center gap-2">
+                      <div
+                        className={`font-bold text-lg ${isRoundWinner ? "text-amber-900 dark:text-yellow-100" : "text-slate-700 dark:text-slate-200"}`}
+                      >
+                        {p.name}
+                      </div>
+                      {p.roundWord && (
+                        <span className="text-[10px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          {p.roundWord}
+                        </span>
+                      )}
                     </div>
                     {pts > 0 ? (
                       <div
-                        className={`text-xs font-black uppercase tracking-wider ${ptsColor}`}
+                        className={`text-xs font-black uppercase tracking-wider tabular-nums ${ptsColor}`}
                       >
                         +{pts} PTS
+                        {typeof basePts === "number" && (
+                          <span className="ml-1.5 font-bold text-slate-400 dark:text-slate-500 normal-case">
+                            ({basePts} finish
+                            {lengthBonus > 0 ? ` + ${lengthBonus} length` : ""})
+                          </span>
+                        )}
                       </div>
                     ) : (
                       <div className="text-[10px] font-bold text-red-400/50 uppercase tracking-widest">
