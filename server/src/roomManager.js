@@ -797,7 +797,7 @@ const joinQueue = (io, socket) => {
   if (queue.find((q) => q.id === socket.id)) return;
   queue.push(socket);
 
-  if (queue.length >= 2) {
+  if (queue.length >= DEFAULT_MATCH_SETTINGS[MODES.DUEL].minPlayers) {
     const s1 = queue.shift();
     const s2 = queue.shift();
     createPendingMatch(io, s1, s2);

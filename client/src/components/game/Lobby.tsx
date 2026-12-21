@@ -43,7 +43,7 @@ export function Lobby({
   const [roundsConfig, setRoundsConfig] = useState(10);
   const [isQueuing, setIsQueuing] = useState(false);
   const [queueTime, setQueueTime] = useState(0);
-  const [matchRemainingMs, setMatchRemainingMs] = useState(0);
+  const [offerNow, setOfferNow] = useState(() => Date.now());
   const [hasAccepted, setHasAccepted] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
   const [onlineCount, setOnlineCount] = useState(0);
@@ -83,16 +83,19 @@ export function Lobby({
   }, [state.pendingMatch, hasAccepted]);
 
   useEffect(() => {
+    if (state.mode === 'ROYALE' && state.roomCode && state.totalRounds > 0) {
+      setRoundsConfig(state.totalRounds);
+    }
+  }, [state.mode, state.roomCode, state.totalRounds]);
+
+  useEffect(() => {
     if (!state.pendingMatch) return;
     const end = state.pendingMatch.expiresAt;
-    const update = () => {
-      const left = Math.max(0, end - Date.now());
-      setMatchRemainingMs(left);
-      return left;
-    };
-    update();
+    setOfferNow(Date.now());
     const i = setInterval(() => {
-      if (update() <= 0) clearInterval(i);
+      const now = Date.now();
+      setOfferNow(now);
+      if (now >= end) clearInterval(i);
     }, 100);
     return () => clearInterval(i);
   }, [state.pendingMatch]);
@@ -112,10 +115,15 @@ export function Lobby({
 
   // --- MATCH FOUND OVERLAY (High Contrast) ---
   if (state.pendingMatch) {
-    const matchTimeLeft = Math.ceil(matchRemainingMs / 1000);
-    const matchProgress =
+    const rawRemainingMs = Math.max(0, state.pendingMatch.expiresAt - offerNow);
+    const offerRemainingMs =
       state.pendingMatch.windowMs > 0
-        ? Math.max(0, Math.min(1, matchRemainingMs / state.pendingMatch.windowMs))
+        ? Math.min(state.pendingMatch.windowMs, rawRemainingMs)
+        : rawRemainingMs;
+    const offerTimeLeft = Math.ceil(offerRemainingMs / 1000);
+    const offerProgress =
+      state.pendingMatch.windowMs > 0
+        ? Math.max(0, Math.min(1, offerRemainingMs / state.pendingMatch.windowMs))
         : 0;
 
     return (
@@ -136,11 +144,11 @@ export function Lobby({
                 strokeWidth="8"
                 fill="none"
                 strokeDasharray="377"
-                strokeDashoffset={377 * (1 - matchProgress)}
+                strokeDashoffset={377 * (1 - offerProgress)}
                 className="transition-[stroke-dashoffset] duration-200 linear"
               />
             </svg>
-            <span className="text-4xl font-black text-slate-900 dark:text-white">{matchTimeLeft}</span>
+            <span className="text-4xl font-black text-slate-900 dark:text-white">{offerTimeLeft}</span>
           </div>
           {!hasAccepted ? (
             <div className="grid grid-cols-2 gap-4">

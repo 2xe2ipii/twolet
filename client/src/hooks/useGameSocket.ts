@@ -232,7 +232,12 @@ export function useGameSocket(
     socket.on('sync_state', (s: any) => {
       updateState({
         phase: s.phase,
-        matchSettings: s.settings ?? stateRef.current.matchSettings,
+        matchSettings:
+          s.settings !== undefined
+            ? s.settings
+            : s.phase === 'LOBBY'
+              ? null
+              : stateRef.current.matchSettings,
         names: s.names,
         scores: s.scores,
         matchWord: s.winningWord,
