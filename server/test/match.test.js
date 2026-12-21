@@ -952,3 +952,515 @@ describe("Match (Duel)", () => {
     assert.deepEqual(duplicate.effects.messages, []);
   });
 });
+
+const royaleSettings = (overrides = {}) =>
+  buildMatchSettings(MODES.ROYALE, overrides);
+
+const threePlayers = () => [
+  { key: "alice", name: "Alice" },
+  { key: "bob", name: "Bob" },
+  { key: "cara", name: "Cara" },
+];
+
+function makeLetters(seq) {
+  let i = 0;
+  return () => seq[i++ % seq.length];
+}
+
+function startRoyaleRace(
+  letter1,
+  letter2,
+  players = threePlayers(),
+  settings = royaleSettings({ rounds: 3 })
+) {
+  const { match: m0 } = createMatch(MATCH_MODES.ROYALE, settings, players, 0);
+  return act(m0, { type: "Wake" }, settings.countdownMs, {
+    randomLetter: makeLetters([letter1, letter2]),
+  });
+}
+
+describe("Match (Royale)", () => {
+  it("moves from Countdown straight to Race with a random Letter Pair (no Pick)", () => {
+    const settings = royaleSettings({ rounds: 3 });
+    const { match: m0, effects: e0 } = createMatch(
+      MATCH_MODES.ROYALE,
+      settings,
+      threePlayers(),
+      1000
+    );
+
+    assert.equal(m0.phase, MATCH_PHASES.COUNTDOWN);
+    assert.equal(e0.wakeAt, 4000);
+    assert.deepEqual(e0.messages, [
+      {
+        to: "all",
+        type: "Countdown",
+        payload: { endsAt: 4000, settings },
+      },
+    ]);
+
+    const { match: mRace, effects: eRace } = act(m0, { type: "Wake" }, 4000, {
+      randomLetter: makeLetters(["S", "E"]),
+    });
+
+    assert.equal(mRace.phase, MATCH_PHASES.RACE);
+    assert.equal(eRace.wakeAt, 24000);
+    assert.deepEqual(eRace.messages, [
+      {
+        to: "all",
+        type: "Race",
+        payload: { letterPair: ["S", "E"], endsAt: 24000, round: 1 },
+      },
+    ]);
+  });
+
+  it("awards Points by Finish order from pointsTable, then pointsAfterTable, and sends invalid Attempts only to the player", () => {
+    const players = [
+      { key: "p1", name: "P1" },
+      { key: "p2", name: "P2" },
+      { key: "p3", name: "P3" },
+      { key: "p4", name: "P4" },
+      { key: "p5", name: "P5" },
+      { key: "p6", name: "P6" },
+      { key: "p7", name: "P7" },
+      { key: "p8", name: "P8" },
+    ];
+    let { match } = startRoyaleRace("S", "E", players);
+
+    // Invalid attempt (3 chars < 4) goes only to submitting player
+    const failed = act(
+      match,
+      { type: "Attempt", playerKey: "p1", word: "see" },
+      4000
+    );
+    assert.equal(failed.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(failed.effects.messages, [
+      {
+        to: "p1",
+        type: "AttemptFailed",
+        payload: { playerKey: "p1", text: "see", reason: "Min 4 chars" },
+      },
+    ]);
+    match = failed.match;
+
+    const finishes = [
+      { key: "p1", word: "sale", expectedPoints: 10, expectedRank: 1 },
+      { key: "p2", word: "same", expectedPoints: 8, expectedRank: 2 },
+      { key: "p3", word: "safe", expectedPoints: 6, expectedRank: 3 },
+      { key: "p4", word: "save", expectedPoints: 4, expectedRank: 4 },
+      { key: "p5", word: "sore", expectedPoints: 2, expectedRank: 5 },
+      { key: "p6", word: "some", expectedPoints: 1, expectedRank: 6 },
+      { key: "p7", word: "ears", expectedPoints: 1, expectedRank: 7 },
+    ];
+
+    for (const f of finishes) {
+      const res = act(
+        match,
+        { type: "Attempt", playerKey: f.key, word: f.word },
+        5000 + f.expectedRank * 100
+      );
+      assert.equal(res.match.phase, MATCH_PHASES.RACE);
+      assert.deepEqual(res.effects.messages, [
+        {
+          to: "all",
+          type: "Finish",
+          payload: {
+            playerKey: f.key,
+            points: f.expectedPoints,
+            rank: f.expectedRank,
+            word: f.word,
+          },
+        },
+      ]);
+      match = res.match;
+    }
+
+    assert.deepEqual(
+      match.players.map((p) => ({
+        key: p.key,
+        score: p.score,
+        roundPoints: p.roundPoints,
+        finishedRound: p.finishedRound,
+      })),
+      [
+        { key: "p1", score: 10, roundPoints: 10, finishedRound: true },
+        { key: "p2", score: 8, roundPoints: 8, finishedRound: true },
+        { key: "p3", score: 6, roundPoints: 6, finishedRound: true },
+        { key: "p4", score: 4, roundPoints: 4, finishedRound: true },
+        { key: "p5", score: 2, roundPoints: 2, finishedRound: true },
+        { key: "p6", score: 1, roundPoints: 1, finishedRound: true },
+        { key: "p7", score: 1, roundPoints: 1, finishedRound: true },
+        { key: "p8", score: 0, roundPoints: 0, finishedRound: false },
+      ]
+    );
+  });
+
+  it("allows only one Finish per player per Round", () => {
+    const { match: mRace } = startRoyaleRace("S", "E");
+    const first = act(
+      mRace,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      4000
+    );
+    const repeat = act(
+      first.match,
+      { type: "Attempt", playerKey: "alice", word: "same" },
+      4500
+    );
+
+    assert.equal(repeat.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(repeat.effects.messages, []);
+
+    // Bob's Finish should still be rank 2 (8 points), not rank 3
+    const bob = act(
+      repeat.match,
+      { type: "Attempt", playerKey: "bob", word: "safe" },
+      5000
+    );
+    assert.deepEqual(bob.effects.messages, [
+      {
+        to: "all",
+        type: "Finish",
+        payload: { playerKey: "bob", points: 8, rank: 2, word: "safe" },
+      },
+    ]);
+  });
+
+  it("ends the Round early once every connected player has Finished, and advances to the next Race after Round Result", () => {
+    const { match: mRace } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      royaleSettings({ rounds: 3 })
+    );
+
+    const f1 = act(
+      mRace,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      4000
+    );
+    const f2 = act(
+      f1.match,
+      { type: "Attempt", playerKey: "bob", word: "same" },
+      4500
+    );
+    assert.equal(f2.match.phase, MATCH_PHASES.RACE);
+
+    const f3 = act(
+      f2.match,
+      { type: "Attempt", playerKey: "cara", word: "safe" },
+      5000
+    );
+
+    assert.equal(f3.match.phase, MATCH_PHASES.ROUND_RESULT);
+    assert.equal(f3.effects.wakeAt, 12000); // 5000 + 7000 roundResultMs
+    assert.deepEqual(f3.effects.messages, [
+      {
+        to: "all",
+        type: "Finish",
+        payload: { playerKey: "cara", points: 6, rank: 3, word: "safe" },
+      },
+      {
+        to: "all",
+        type: "RoundResult",
+        payload: {
+          winnerKey: "alice",
+          winnerName: "Alice",
+          word: "sale",
+          endsAt: 12000,
+          round: 1,
+        },
+      },
+    ]);
+
+    // Wake after Round Result starts Round 2 with a fresh Letter Pair
+    const nextRace = act(f3.match, { type: "Wake" }, 12000, {
+      randomLetter: makeLetters(["C", "T"]),
+    });
+    assert.equal(nextRace.match.phase, MATCH_PHASES.RACE);
+    assert.equal(nextRace.effects.wakeAt, 32000);
+    assert.deepEqual(nextRace.effects.messages, [
+      {
+        to: "all",
+        type: "Race",
+        payload: { letterPair: ["C", "T"], endsAt: 32000, round: 2 },
+      },
+    ]);
+
+    // Players can Finish again in Round 2 (previous Round's finishes were cleared)
+    const r2Finish = act(
+      nextRace.match,
+      { type: "Attempt", playerKey: "alice", word: "coat" },
+      13000
+    );
+    assert.deepEqual(r2Finish.effects.messages, [
+      {
+        to: "all",
+        type: "Finish",
+        payload: { playerKey: "alice", points: 10, rank: 1, word: "coat" },
+      },
+    ]);
+  });
+
+  it("moves to Round Result on Race timeout when not everyone finishes", () => {
+    const { match: mRace, effects: eRace } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      royaleSettings({ rounds: 3 })
+    );
+
+    const timedOut = act(mRace, { type: "Wake" }, eRace.wakeAt);
+    assert.equal(timedOut.match.phase, MATCH_PHASES.ROUND_RESULT);
+    assert.equal(timedOut.effects.wakeAt, eRace.wakeAt + 7000);
+    assert.deepEqual(timedOut.effects.messages, [
+      {
+        to: "all",
+        type: "RoundResult",
+        payload: {
+          winnerKey: null,
+          winnerName: null,
+          word: null,
+          endsAt: eRace.wakeAt + 7000,
+          round: 1,
+        },
+      },
+    ]);
+  });
+
+  it("goes straight to Match Over with the sorted leaderboard on the last Round", () => {
+    const { match: r1Race } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      royaleSettings({ rounds: 2 })
+    );
+
+    // Round 1: Bob wins (10), Alice 2nd (8), Cara doesn't finish -> timeout
+    const r1b = act(
+      r1Race,
+      { type: "Attempt", playerKey: "bob", word: "sale" },
+      4000
+    );
+    const r1a = act(
+      r1b.match,
+      { type: "Attempt", playerKey: "alice", word: "same" },
+      4500
+    );
+    const r1Res = act(r1a.match, { type: "Wake" }, r1a.effects.wakeAt);
+    assert.equal(r1Res.match.phase, MATCH_PHASES.ROUND_RESULT);
+
+    // Round 2 (last Round): Alice wins (10 -> 18), Cara 2nd (8 -> 8), Bob 3rd (6 -> 16) -> early end straight to Match Over
+    const r2Race = act(r1Res.match, { type: "Wake" }, r1Res.effects.wakeAt, {
+      randomLetter: makeLetters(["C", "T"]),
+    });
+    const r2a = act(
+      r2Race.match,
+      { type: "Attempt", playerKey: "alice", word: "coat" },
+      31000
+    );
+    const r2c = act(
+      r2a.match,
+      { type: "Attempt", playerKey: "cara", word: "cast" },
+      31500
+    );
+    const over = act(
+      r2c.match,
+      { type: "Attempt", playerKey: "bob", word: "cart" },
+      32000
+    );
+
+    assert.equal(over.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(over.effects.wakeAt, null);
+    assert.deepEqual(over.effects.messages, [
+      {
+        to: "all",
+        type: "Finish",
+        payload: { playerKey: "bob", points: 6, rank: 3, word: "cart" },
+      },
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          leaderboard: [
+            { playerKey: "alice", name: "Alice", score: 18 },
+            { playerKey: "bob", name: "Bob", score: 16 },
+            { playerKey: "cara", name: "Cara", score: 8 },
+          ],
+        },
+      },
+    ]);
+
+    // Also works when the last Round ends by Race timeout
+    const { match: oneRoundRace, effects: e1 } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      royaleSettings({ rounds: 1 })
+    );
+    const timeoutOver = act(oneRoundRace, { type: "Wake" }, e1.wakeAt);
+    assert.equal(timeoutOver.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(timeoutOver.effects.wakeAt, null);
+    assert.equal(timeoutOver.effects.messages[0].type, "MatchOver");
+  });
+
+  it("keeps Score, Finishes, and Round winner name across Rejoin for both winner and viewer", () => {
+    const { match: r1Race } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      royaleSettings({ rounds: 2 })
+    );
+
+    // Alice finishes 1st (+10), then drops and rejoins during the same Race
+    const aFinish = act(
+      r1Race,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      4000
+    );
+    const aDrop = act(
+      aFinish.match,
+      { type: "Drop", playerKey: "alice" },
+      4500
+    );
+    const aRejoin = act(
+      aDrop.match,
+      { type: "Rejoin", playerKey: "alice" },
+      5000
+    );
+
+    assert.deepEqual(aRejoin.effects.messages, [
+      {
+        to: "alice",
+        type: "Race",
+        payload: { letterPair: ["S", "E"], endsAt: 23000, round: 1 },
+      },
+    ]);
+
+    // Alice's Finish was preserved: she cannot Finish a second time in Round 1
+    const aRepeat = act(
+      aRejoin.match,
+      { type: "Attempt", playerKey: "alice", word: "same" },
+      5500
+    );
+    assert.deepEqual(aRepeat.effects.messages, []);
+
+    // Bob finishes 2nd (+8); Cara drops -> remaining connected players (Alice, Bob) have all finished?
+    // Wait: let's have Bob finish, then Round times out (or Cara finishes) -> Round Result shows winnerName "Alice"
+    const bFinish = act(
+      aRepeat.match,
+      { type: "Attempt", playerKey: "bob", word: "same" },
+      6000
+    );
+    const r1Res = act(bFinish.match, { type: "Wake" }, bFinish.effects.wakeAt);
+    assert.equal(r1Res.match.phase, MATCH_PHASES.ROUND_RESULT);
+    assert.deepEqual(r1Res.effects.messages, [
+      {
+        to: "all",
+        type: "RoundResult",
+        payload: {
+          winnerKey: "alice",
+          winnerName: "Alice",
+          word: "sale",
+          endsAt: bFinish.effects.wakeAt + 7000,
+          round: 1,
+        },
+      },
+    ]);
+
+    // Viewer (Bob) drops and rejoins during Round Result -> still sees winnerName "Alice"
+    const bDrop = act(
+      r1Res.match,
+      { type: "Drop", playerKey: "bob" },
+      bFinish.effects.wakeAt + 1000
+    );
+    const bRejoin = act(
+      bDrop.match,
+      { type: "Rejoin", playerKey: "bob" },
+      bFinish.effects.wakeAt + 2000
+    );
+    assert.deepEqual(bRejoin.effects.messages, [
+      {
+        to: "bob",
+        type: "RoundResult",
+        payload: {
+          winnerKey: "alice",
+          winnerName: "Alice",
+          word: "sale",
+          endsAt: bFinish.effects.wakeAt + 7000,
+          round: 1,
+        },
+      },
+    ]);
+
+    // Winner (Alice) also drops and rejoins during Round Result -> still sees winnerName "Alice"
+    const aDropRes = act(
+      bRejoin.match,
+      { type: "Drop", playerKey: "alice" },
+      bFinish.effects.wakeAt + 3000
+    );
+    const aRejoinRes = act(
+      aDropRes.match,
+      { type: "Rejoin", playerKey: "alice" },
+      bFinish.effects.wakeAt + 4000
+    );
+    assert.deepEqual(aRejoinRes.effects.messages, [
+      {
+        to: "alice",
+        type: "RoundResult",
+        payload: {
+          winnerKey: "alice",
+          winnerName: "Alice",
+          word: "sale",
+          endsAt: bFinish.effects.wakeAt + 7000,
+          round: 1,
+        },
+      },
+    ]);
+
+    // Scores preserved into Round 2 and final Match Over leaderboard
+    const r2Race = act(
+      aRejoinRes.match,
+      { type: "Wake" },
+      aRejoinRes.effects.wakeAt,
+      { randomLetter: makeLetters(["C", "T"]) }
+    );
+    const over = act(r2Race.match, { type: "Wake" }, r2Race.effects.wakeAt);
+    assert.deepEqual(over.effects.messages, [
+      {
+        to: "all",
+        type: "MatchOver",
+        payload: {
+          leaderboard: [
+            { playerKey: "alice", name: "Alice", score: 10 },
+            { playerKey: "bob", name: "Bob", score: 8 },
+            { playerKey: "cara", name: "Cara", score: 0 },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("updates a player's name via SetName so RoundResult and MatchOver reflect it", () => {
+    const { match: mRace } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      royaleSettings({ rounds: 1 })
+    );
+
+    const renamed = act(
+      mRace,
+      { type: "SetName", playerKey: "alice", name: "Alicia" },
+      3500
+    );
+    const f1 = act(
+      renamed.match,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      4000
+    );
+    const over = act(f1.match, { type: "Wake" }, f1.effects.wakeAt);
+
+    assert.equal(over.effects.messages[0].payload.leaderboard[0].name, "Alicia");
+  });
+});

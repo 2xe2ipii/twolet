@@ -40,6 +40,10 @@ function createMatch(mode, settings, players, now) {
       roundPoints: 0,
     })),
     letterPair: [],
+    round: mode === MATCH_MODES.ROYALE ? 1 : 0,
+    roundFinishes: [],
+    roundWinnerKey: null,
+    roundWinningWord: null,
     winner: null,
     winningWord: null,
   };
@@ -122,6 +126,39 @@ function enterRace(match, letterPair, now) {
           to: "all",
           type: "Race",
           payload: { letterPair, endsAt },
+        },
+      ],
+      wakeAt: endsAt,
+    },
+  };
+}
+
+function enterRoyaleRace(match, round, randomLetter, now) {
+  const endsAt = now + match.settings.raceMs;
+  const letterPair = [randomLetter(), randomLetter()];
+  const next = {
+    ...match,
+    phase: MATCH_PHASES.RACE,
+    phaseEndsAt: endsAt,
+    round,
+    letterPair,
+    roundFinishes: [],
+    roundWinnerKey: null,
+    roundWinningWord: null,
+    players: match.players.map((p) => ({
+      ...p,
+      finishedRound: false,
+      roundPoints: 0,
+    })),
+  };
+  return {
+    match: next,
+    effects: {
+      messages: [
+        {
+          to: "all",
+          type: "Race",
+          payload: { letterPair, endsAt, round },
         },
       ],
       wakeAt: endsAt,
@@ -228,6 +265,152 @@ function enterMatchOver(match, winnerKey, winningWord, forfeitBy = null) {
   };
 }
 
+function resolveWinnerName(match) {
+  if (!match.roundWinnerKey) return null;
+  const winner = match.players.find((p) => p.key === match.roundWinnerKey);
+  return winner ? winner.name : null;
+}
+
+function buildLeaderboard(players) {
+  return [...players]
+    .sort((a, b) => b.score - a.score)
+    .map((p) => ({ playerKey: p.key, name: p.name, score: p.score }));
+}
+
+function finishRoyaleRound(match, now, precedingMessages = []) {
+  if (match.round >= match.settings.rounds) {
+    const next = {
+      ...match,
+      phase: MATCH_PHASES.MATCH_OVER,
+      phaseEndsAt: null,
+      letterPair: [],
+    };
+    return {
+      match: next,
+      effects: {
+        messages: [
+          ...precedingMessages,
+          {
+            to: "all",
+            type: "MatchOver",
+            payload: { leaderboard: buildLeaderboard(next.players) },
+          },
+        ],
+        wakeAt: null,
+      },
+    };
+  }
+
+  const endsAt = now + match.settings.roundResultMs;
+  const next = {
+    ...match,
+    phase: MATCH_PHASES.ROUND_RESULT,
+    phaseEndsAt: endsAt,
+    letterPair: [],
+  };
+  return {
+    match: next,
+    effects: {
+      messages: [
+        ...precedingMessages,
+        {
+          to: "all",
+          type: "RoundResult",
+          payload: {
+            winnerKey: next.roundWinnerKey,
+            winnerName: resolveWinnerName(next),
+            word: next.roundWinningWord,
+            endsAt,
+            round: next.round,
+          },
+        },
+      ],
+      wakeAt: endsAt,
+    },
+  };
+}
+
+function handleRoyaleAttempt(match, action, now) {
+  if (match.phase !== MATCH_PHASES.RACE) return noOp(match);
+  const player = match.players.find((p) => p.key === action.playerKey);
+  if (!player || !player.connected || player.forfeited || player.finishedRound) {
+    return noOp(match);
+  }
+
+  const [letter1, letter2] = match.letterPair;
+  const { isValid, reason, cleanWord } = validateMove(
+    action.word,
+    letter1,
+    letter2,
+    match.settings.minAnswerLength
+  );
+
+  if (!isValid) {
+    return {
+      match,
+      effects: {
+        messages: [
+          {
+            to: action.playerKey,
+            type: "AttemptFailed",
+            payload: { playerKey: action.playerKey, text: action.word, reason },
+          },
+        ],
+        wakeAt: match.phaseEndsAt,
+      },
+    };
+  }
+
+  const rankIndex = match.roundFinishes.length;
+  const { pointsTable, pointsAfterTable } = match.settings;
+  const points =
+    rankIndex < pointsTable.length ? pointsTable[rankIndex] : pointsAfterTable;
+  const rank = rankIndex + 1;
+
+  const players = match.players.map((p) =>
+    p.key === player.key
+      ? {
+          ...p,
+          score: p.score + points,
+          finishedRound: true,
+          roundPoints: points,
+        }
+      : p
+  );
+
+  const nextMatch = {
+    ...match,
+    players,
+    roundFinishes: [...match.roundFinishes, player.key],
+    roundWinnerKey: rankIndex === 0 ? player.key : match.roundWinnerKey,
+    roundWinningWord: rankIndex === 0 ? cleanWord : match.roundWinningWord,
+  };
+
+  const finishMsg = {
+    to: "all",
+    type: "Finish",
+    payload: {
+      playerKey: player.key,
+      points,
+      rank,
+      word: cleanWord,
+    },
+  };
+
+  const activePlayers = players.filter((p) => p.connected && !p.forfeited);
+  if (activePlayers.length > 0 && activePlayers.every((p) => p.finishedRound)) {
+    return finishRoyaleRound(nextMatch, now, [finishMsg]);
+  }
+
+  return {
+    match: nextMatch,
+    effects: {
+      messages: [finishMsg],
+      wakeAt: nextMatch.phaseEndsAt,
+    },
+  };
+}
+
 function handleLeave(match, action) {
   if (match.mode !== MATCH_MODES.DUEL) return noOp(match);
   if (match.phase === MATCH_PHASES.MATCH_OVER) return noOp(match);
@@ -252,6 +435,9 @@ function handleLeave(match, action) {
 }
 
 function handleAttempt(match, action, now) {
+  if (match.mode === MATCH_MODES.ROYALE) {
+    return handleRoyaleAttempt(match, action, now);
+  }
   if (match.paused || match.phase !== MATCH_PHASES.RACE) return noOp(match);
   if (!match.players.some((p) => p.key === action.playerKey))
     return noOp(match);
@@ -296,11 +482,20 @@ function handleAttempt(match, action, now) {
 }
 
 function handleDrop(match, action, now) {
-  if (match.mode !== MATCH_MODES.DUEL) return noOp(match);
   if (match.phase === MATCH_PHASES.MATCH_OVER) return noOp(match);
 
   const player = match.players.find((p) => p.key === action.playerKey);
-  if (!player || !player.connected) return noOp(match);
+  if (!player) return noOp(match);
+
+  if (match.mode === MATCH_MODES.ROYALE) {
+    const players = match.players.map((p) =>
+      p.key === action.playerKey ? { ...p, connected: false } : p
+    );
+    return noOp({ ...match, players });
+  }
+
+  if (match.mode !== MATCH_MODES.DUEL) return noOp(match);
+  if (!player.connected) return noOp(match);
 
   const graceEndsAt = now + REJOIN_GRACE_MS;
   const remainingMs = match.paused
@@ -346,11 +541,64 @@ function handleDrop(match, action, now) {
 }
 
 function handleRejoin(match, action, now) {
+  const player = match.players.find((p) => p.key === action.playerKey);
+  if (!player) return noOp(match);
+
+  if (match.mode === MATCH_MODES.ROYALE) {
+    const players = match.players.map((p) =>
+      p.key === action.playerKey ? { ...p, connected: true } : p
+    );
+    const next = { ...match, players };
+
+    const messages = [];
+    if (next.phase === MATCH_PHASES.COUNTDOWN) {
+      messages.push({
+        to: action.playerKey,
+        type: "Countdown",
+        payload: { endsAt: next.phaseEndsAt, settings: next.settings },
+      });
+    } else if (next.phase === MATCH_PHASES.RACE) {
+      messages.push({
+        to: action.playerKey,
+        type: "Race",
+        payload: {
+          letterPair: next.letterPair,
+          endsAt: next.phaseEndsAt,
+          round: next.round,
+        },
+      });
+    } else if (next.phase === MATCH_PHASES.ROUND_RESULT) {
+      messages.push({
+        to: action.playerKey,
+        type: "RoundResult",
+        payload: {
+          winnerKey: next.roundWinnerKey,
+          winnerName: resolveWinnerName(next),
+          word: next.roundWinningWord,
+          endsAt: next.phaseEndsAt,
+          round: next.round,
+        },
+      });
+    } else if (next.phase === MATCH_PHASES.MATCH_OVER) {
+      messages.push({
+        to: action.playerKey,
+        type: "MatchOver",
+        payload: { leaderboard: buildLeaderboard(next.players) },
+      });
+    }
+
+    return {
+      match: next,
+      effects: {
+        messages,
+        wakeAt: next.phaseEndsAt,
+      },
+    };
+  }
+
   if (match.mode !== MATCH_MODES.DUEL) return noOp(match);
   if (match.phase === MATCH_PHASES.MATCH_OVER) return noOp(match);
-
-  const player = match.players.find((p) => p.key === action.playerKey);
-  if (!player || player.connected || player.forfeited) return noOp(match);
+  if (player.connected || player.forfeited) return noOp(match);
 
   if (player.graceEndsAt != null && now >= player.graceEndsAt) {
     const players = match.players.map((p) =>
@@ -407,6 +655,11 @@ function handleRejoin(match, action, now) {
 
 function act(match, action, now, deps = {}) {
   if (!action) return noOp(match);
+
+  if (action.type === "Rejoin") {
+    return handleRejoin(match, action, now);
+  }
+
   if (match.phase === MATCH_PHASES.MATCH_OVER) return noOp(match);
 
   const randomLetter = deps.randomLetter || defaultRandomLetter;
@@ -419,16 +672,22 @@ function act(match, action, now, deps = {}) {
     return handleDrop(match, action, now);
   }
 
-  if (action.type === "Rejoin") {
-    return handleRejoin(match, action, now);
-  }
-
   if (action.type === "Pick") {
     return handlePick(match, action, now);
   }
 
   if (action.type === "Attempt") {
     return handleAttempt(match, action, now);
+  }
+
+  if (action.type === "SetName") {
+    if (!action.name || !match.players.some((p) => p.key === action.playerKey)) {
+      return noOp(match);
+    }
+    const players = match.players.map((p) =>
+      p.key === action.playerKey ? { ...p, name: action.name } : p
+    );
+    return noOp({ ...match, players });
   }
 
   if (action.type === "Wake") {
@@ -460,6 +719,9 @@ function act(match, action, now, deps = {}) {
       return noOp(match);
     }
     if (match.phase === MATCH_PHASES.COUNTDOWN) {
+      if (match.mode === MATCH_MODES.ROYALE) {
+        return enterRoyaleRace(match, 1, randomLetter, now);
+      }
       return enterPick(match, now);
     }
     if (match.phase === MATCH_PHASES.PICK) {
@@ -470,9 +732,15 @@ function act(match, action, now, deps = {}) {
       return enterRace({ ...match, players }, letterPair, now);
     }
     if (match.phase === MATCH_PHASES.RACE) {
+      if (match.mode === MATCH_MODES.ROYALE) {
+        return finishRoyaleRound(match, now);
+      }
       return enterRoundResult(match, null, null, now);
     }
     if (match.phase === MATCH_PHASES.ROUND_RESULT) {
+      if (match.mode === MATCH_MODES.ROYALE) {
+        return enterRoyaleRace(match, match.round + 1, randomLetter, now);
+      }
       return enterPick(match, now);
     }
   }

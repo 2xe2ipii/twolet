@@ -4,7 +4,6 @@
 
 const { normalizeCode, randId } = require("./utils");
 const { MODES, PHASES } = require("./constants");
-const { DEFAULT_MATCH_SETTINGS } = require("./matchSettings");
 const RoomManager = require("./roomManager");
 
 module.exports = (io) => {
@@ -39,51 +38,7 @@ module.exports = (io) => {
       const finalMode = wantsRoyale ? MODES.ROYALE : MODES.CLASSIC;
 
       if (finalMode === MODES.ROYALE) {
-        // Create a new Royale lobby explicitly (host = creator)
-        const room = RoomManager.createRoom(MODES.ROYALE);
-
-        const host = {
-          id: socket.id,
-          key: randId(18),
-          name: "Host",
-          score: 0,
-          connected: true,
-          ready: false,
-        };
-
-        room.players.push(host);
-        room.hostId = host.id;
-
-        socket.join(room.code);
-
-        socket.emit("joined_room", {
-          code: room.code,
-          mode: MODES.ROYALE,
-          playerKey: host.key,
-          hostId: room.hostId,
-        });
-
-        // Let the manager broadcast full state if available, else emit minimal
-        // (RoomManager from earlier provides broadcastRoyaleState, but not exported; so emit basic view here)
-        io.to(room.code).emit("royale_state_update", {
-          phase: "LOBBY",
-          players: room.players.map((p) => ({
-            id: p.id,
-            name: p.name,
-            score: p.score,
-            isHost: p.id === room.hostId,
-            connected: p.connected,
-            ready: p.ready,
-          })),
-          round: room.currentRound || 0,
-          totalRounds: DEFAULT_MATCH_SETTINGS[MODES.ROYALE].rounds,
-          settings: room.settings,
-          letters: room.activeLetters || [],
-          roundEndsAt: room.roundEndsAt || null,
-          resultEndsAt: room.resultEndsAt || null,
-          preEndsAt: room.preEndsAt || null,
-        });
-
+        RoomManager.createRoyaleRoom(io, socket);
         return;
       }
 
@@ -224,18 +179,6 @@ module.exports = (io) => {
       const room = RoomManager.getRoom(code);
       if (!room || room.mode !== MODES.ROYALE) return;
 
-      if (room.hostId !== socket.id) return;
-
-      const minPlayers = DEFAULT_MATCH_SETTINGS[MODES.ROYALE].minPlayers;
-      const connectedCount = room.players.filter((p) => p.connected).length;
-      if (connectedCount < minPlayers) {
-        return socket.emit(
-          "error_message",
-          `Need at least ${minPlayers} players!`
-        );
-      }
-
-      // Pass the config (e.g. { totalRounds: 10 })
       RoomManager.startRoyaleGame(io, room.code, room, socket.id, config);
     });
 
@@ -265,32 +208,7 @@ module.exports = (io) => {
       if (!clean.length) return;
 
       if (room.mode === MODES.ROYALE) {
-        const p = room.players.find((x) => x.key === playerKey);
-        if (!p) return;
-
-        p.name = clean;
-
-        // Broadcast updated state (simple)
-        io.to(room.code).emit("royale_state_update", {
-          phase: computePhaseSafe(room),
-          players: room.players.map((pl) => ({
-            id: pl.id,
-            name: pl.name,
-            score: pl.score,
-            isHost: pl.id === room.hostId,
-            connected: pl.connected,
-            ready: pl.ready,
-          })),
-          round: room.currentRound,
-          totalRounds: room.settings
-            ? room.settings.rounds
-            : DEFAULT_MATCH_SETTINGS[MODES.ROYALE].rounds,
-          settings: room.settings,
-          letters: room.activeLetters || [],
-          roundEndsAt: room.roundEndsAt || null,
-          resultEndsAt: room.resultEndsAt || null,
-          preEndsAt: room.preEndsAt || null,
-        });
+        RoomManager.setRoyalePlayerName(io, room, playerKey, clean);
         return;
       }
 
@@ -412,18 +330,5 @@ module.exports = (io) => {
         }
       }
     });
-
-    // -------------------------
-    // Local helper (socket.js only)
-    // -------------------------
-    function computePhaseSafe(room) {
-      if (!room) return "LOBBY";
-      if (room.matchOver) return "GAME_OVER";
-      if (room.resultActive) return "ROUND_RESULT";
-      if (room.preActive) return "PRE";
-      if (room.roundActive) return "RACING";
-      if (room.pickingActive) return "PICKING";
-      return "LOBBY";
-    }
   });
 };
