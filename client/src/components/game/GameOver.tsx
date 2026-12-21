@@ -34,7 +34,7 @@ export function GameOver({
 
     return (
       <div className="min-h-full flex flex-col items-center pt-6 px-4 pb-16">
-        <div className="text-center space-y-3 mb-7">
+        <div className="w-full max-w-xl text-center space-y-3 mb-7">
           <div className="flex items-center justify-center">
             <Owlet pose={owletPose} size={112} />
             <div className="-ml-2 -mt-5 max-w-[170px]">
@@ -46,8 +46,8 @@ export function GameOver({
             <div>
               <Ransom
                 text={isDraw ? "DRAW" : "WINNER"}
-                size="text-4xl sm:text-5xl"
-                pad="px-2 py-1.5"
+                singleLine
+                maxSize="3rem"
               />
             </div>
             <div className="text-2xl md:text-3xl text-neutral-900 font-abril tracking-wide pt-1">
@@ -62,7 +62,7 @@ export function GameOver({
         </div>
 
         {/* Leaderboard list */}
-        <div className="w-full max-w-2xl space-y-3">
+        <div className="w-full max-w-xl space-y-3">
           {sorted.map((p, idx) => {
             const isMe = isSelfPlayer(state, p);
             const displayRank =
@@ -164,7 +164,7 @@ export function GameOver({
   const owletPose = isDraw ? "smug" : iWon ? "gloat" : "sulk";
 
   return (
-    <div className="py-6 mx-auto max-w-xl px-4 pb-16">
+    <div className="py-6 mx-auto max-w-md px-4 pb-16">
       <PaperCard
         tilt={-0.6}
         className="border-neutral-900 px-6 py-8 text-center space-y-6"
@@ -185,8 +185,10 @@ export function GameOver({
             <div>
               <Ransom
                 text={winnerLabel.toUpperCase()}
-                size="text-3xl sm:text-4xl"
-                pad="px-2 py-1"
+                singleLine={winnerLabel.length <= 16}
+                maxSize="2.25rem"
+                minSize="0.85rem"
+                size="text-2xl sm:text-3xl"
               />
             </div>
             {isDraw && (
@@ -225,8 +227,10 @@ export function GameOver({
             <div>
               <Ransom
                 text={state.matchWord.toUpperCase()}
-                size="text-2xl sm:text-3xl"
-                pad="px-1.5 py-1"
+                singleLine={state.matchWord.length <= 16}
+                maxSize="1.875rem"
+                minSize="0.85rem"
+                size="text-xl sm:text-2xl"
               />
             </div>
             {typeof state.matchPoints === "number" && state.matchPoints > 0 && (

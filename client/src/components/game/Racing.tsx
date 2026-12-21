@@ -115,15 +115,18 @@ export function Racing({
       </div>
 
       {/* Live typed word as ransom cut-outs */}
-      <div className="shrink-0 mt-6 md:mt-7 flex flex-col items-center gap-2 w-full max-w-2xl">
-        <div className="flex min-h-[60px] items-center justify-center px-2">
+      <div className="shrink-0 mt-6 md:mt-7 flex flex-col items-center gap-2 w-full max-w-xl">
+        <div className="flex min-h-[60px] w-full items-center justify-center px-2">
           {currentInput ? (
             <Ransom
               text={currentInput}
-              size="text-2xl sm:text-3xl md:text-4xl"
+              singleLine={currentInput.length <= 16}
+              maxSize="2.25rem"
+              minSize="0.85rem"
+              size="text-xl sm:text-2xl"
             />
           ) : (
-            <span className="border-b-2 border-dashed border-neutral-800 px-6 pb-1 text-base sm:text-lg font-bold text-neutral-700 font-typewriter">
+            <span className="border-b-2 border-dashed border-neutral-800 px-6 pb-1 text-base sm:text-lg font-bold text-neutral-700 font-typewriter whitespace-nowrap">
               ✂ - - - cut a word - - -
             </span>
           )}
@@ -154,7 +157,7 @@ export function Racing({
 
       {/* Royale player scraps */}
       {isRoyale && activePlayers.length > 0 && (
-        <div className="shrink-0 mt-4 flex flex-wrap justify-center gap-2 max-w-3xl">
+        <div className="shrink-0 mt-4 flex flex-wrap justify-center gap-2 max-w-xl">
           {activePlayers.map((p, i) => {
             const isFinished = p.finishedRound;
             const pts = p.roundPoints ?? 0;
@@ -191,7 +194,7 @@ export function Racing({
 
       {/* Live Shared Claimed-Word Feed (Duel Blitz) */}
       {isBlitz && (
-        <div className="shrink-0 mt-4 w-full max-w-xl bg-[#FFFDF7]/90 border-2 border-neutral-900 px-3.5 py-2.5 shadow-[3px_4px_0_rgba(0,0,0,.22)] space-y-2">
+        <div className="shrink-0 mt-4 w-full max-w-lg bg-[#FFFDF7]/90 border-2 border-neutral-900 px-3.5 py-2.5 shadow-[3px_4px_0_rgba(0,0,0,.22)] space-y-2">
           <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-neutral-600 font-typewriter">
             <span>Claimed Words</span>
             <span className="tabular-nums">{state.claimedWords.length}</span>
@@ -235,7 +238,7 @@ export function Racing({
 
       {/* Recent attempts as slapped-on sticky notes */}
       {recentAttempts.length > 0 && (
-        <div className="shrink-0 mt-5 flex flex-wrap justify-center gap-3 max-w-2xl">
+        <div className="shrink-0 mt-5 flex flex-wrap justify-center gap-3 max-w-xl">
           {recentAttempts.map((a, i) => {
             const isMe = a.by === "me" || a.by === state.myRole;
             return (

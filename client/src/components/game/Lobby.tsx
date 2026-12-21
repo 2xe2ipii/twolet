@@ -63,17 +63,19 @@ const MODE_OPTIONS: Array<{
   subtitle: string;
   players: string;
   bg: string;
-  fg: string;
-  tilt: string;
+  titleColor: string;
+  subtitleColor: string;
+  badgeClass: string;
 }> = [
   {
     mode: GAME_MODES.DUEL_SPRINT,
     title: "Duel Sprint",
     subtitle: "First valid word wins the round. Race to the target score.",
     players: "2 players",
-    bg: "bg-[#F25F5C]",
-    fg: "text-white",
-    tilt: "rotate-[-0.8deg]",
+    bg: "bg-[#D63F3C]",
+    titleColor: "text-white",
+    subtitleColor: "text-white/95",
+    badgeClass: "bg-[#FFFDF7] text-neutral-900 border border-neutral-900",
   },
   {
     mode: GAME_MODES.DUEL_BLITZ,
@@ -81,9 +83,10 @@ const MODE_OPTIONS: Array<{
     subtitle:
       "Shared word pool. Claim as many words as you can before time runs out.",
     players: "2 players",
-    bg: "bg-[#247BA0]",
-    fg: "text-white",
-    tilt: "rotate-[0.7deg]",
+    bg: "bg-[#1F6E90]",
+    titleColor: "text-white",
+    subtitleColor: "text-white/95",
+    badgeClass: "bg-[#FFFDF7] text-neutral-900 border border-neutral-900",
   },
   {
     mode: GAME_MODES.ROYALE,
@@ -92,8 +95,9 @@ const MODE_OPTIONS: Array<{
       "Everyone races at once. Points by finish order plus word length.",
     players: "2–10 players",
     bg: "bg-[#111]",
-    fg: "text-[#FFE066]",
-    tilt: "rotate-[-0.5deg]",
+    titleColor: "text-[#FFE066]",
+    subtitleColor: "text-[#FFFDF7]",
+    badgeClass: "bg-[#FFE066] text-neutral-900 border border-neutral-900",
   },
 ];
 
@@ -194,7 +198,7 @@ export function Lobby({
               Quick Match · Duel Sprint
             </div>
             <div>
-              <Ransom text="MATCH OFFER" size="text-2xl" pad="px-1.5 py-1" />
+              <Ransom text="MATCH OFFER" singleLine maxSize="1.75rem" />
             </div>
             <p className="text-neutral-600 text-xs font-bold tracking-widest uppercase font-typewriter">
               Accept to start Countdown
@@ -325,7 +329,7 @@ export function Lobby({
 
     return (
       <div className="min-h-full flex items-start justify-center p-4 pt-6 md:pt-10 pb-10">
-        <PaperCard className="w-full max-w-xl border-neutral-900 px-5 sm:px-7 py-6 space-y-5 flex flex-col max-h-[88vh]">
+        <PaperCard className="w-full max-w-lg border-neutral-900 px-5 sm:px-7 py-6 space-y-5 flex flex-col max-h-[88vh]">
           <Tape className="-top-3 left-8 rotate-[-12deg]" />
           <Tape className="-top-3 right-8 rotate-[15deg]" />
 
@@ -466,7 +470,7 @@ export function Lobby({
                   aria-expanded={showSettings}
                   className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[#D8C3A0]/45 transition-colors"
                 >
-                  <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-neutral-800 font-typewriter">
+                  <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-neutral-800 font-typewriter whitespace-nowrap shrink-0">
                     <SlidersHorizontal size={14} />
                     Match Settings
                   </span>
@@ -613,9 +617,9 @@ export function Lobby({
       </div>
 
       {/* Ransom title (kept clean, tape on bottom-left away from online badge) */}
-      <div className="relative pt-1">
-        <Ransom text="TWOLET" size="text-5xl" pad="px-2 py-2" />
-        <Tape className="-left-5 -bottom-2 rotate-[-18deg]" />
+      <div className="relative w-full pt-1 text-center">
+        <Ransom text="TWOLET" singleLine maxSize="3rem" minSize="1.5rem" />
+        <Tape className="left-2 -bottom-2 rotate-[-18deg]" />
       </div>
 
       {/* Owlet + attached speech bubble */}
@@ -746,7 +750,7 @@ export function Lobby({
               <Swords size={14} className="text-[#247BA0]" />
               Quick Match · Duel Sprint
             </span>
-            <span className="text-[10px] font-bold text-neutral-600 uppercase tracking-wider">
+            <span className="text-[10px] font-bold text-neutral-600 uppercase tracking-wider whitespace-nowrap shrink-0">
               Solo queue
             </span>
           </button>
@@ -771,7 +775,7 @@ export function Lobby({
           pressedOutsideModeRef.current = false;
         }}
         onClick={(e) => e.stopPropagation()}
-        className="collage-dialog w-full max-w-md"
+        className="collage-dialog max-w-md"
       >
         <div className="relative bg-[#FFFDF7] border-2 border-neutral-900 shadow-[5px_6px_0_rgba(0,0,0,.35)] p-6 space-y-5">
           <Tape className="-top-3 left-8 rotate-[-12deg]" />
@@ -804,24 +808,30 @@ export function Lobby({
                   setShowModePicker(false);
                   onCreate(opt.mode);
                 }}
-                className={`w-full text-left p-4 border-2 border-neutral-900 shadow-[3px_4px_0_rgba(0,0,0,.25)] active:translate-y-0.5 hover:-translate-y-0.5 transition-transform cursor-pointer ${opt.bg} ${opt.fg} ${opt.tilt}`}
+                className={`w-full text-left p-4 border-2 border-neutral-900 shadow-[3px_4px_0_rgba(0,0,0,.25)] active:translate-y-0.5 hover:-translate-y-0.5 transition-transform cursor-pointer ${opt.bg}`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xl font-abril flex items-center gap-2">
+                  <span
+                    className={`text-xl font-abril tracking-wide flex items-center gap-2 ${opt.titleColor}`}
+                  >
                     {opt.mode === GAME_MODES.ROYALE ? (
-                      <Crown size={18} />
+                      <Crown size={18} aria-hidden="true" />
                     ) : opt.mode === GAME_MODES.DUEL_BLITZ ? (
-                      <Zap size={18} />
+                      <Zap size={18} aria-hidden="true" />
                     ) : (
-                      <Swords size={18} />
+                      <Swords size={18} aria-hidden="true" />
                     )}
                     {opt.title}
                   </span>
-                  <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 bg-black/20 font-typewriter">
+                  <span
+                    className={`text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 font-sans whitespace-nowrap shrink-0 ${opt.badgeClass}`}
+                  >
                     {opt.players}
                   </span>
                 </div>
-                <p className="mt-1 text-xs font-bold opacity-90 font-typewriter leading-snug">
+                <p
+                  className={`mt-1.5 text-sm font-medium font-sans leading-snug ${opt.subtitleColor}`}
+                >
                   {opt.subtitle}
                 </p>
               </button>

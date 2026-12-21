@@ -88,23 +88,25 @@ body {
 }
 
 /* Native modal dialog scroll containment & backdrop */
-dialog.collage-dialog {
-  margin: auto;
-  padding: 0;
-  border: none;
-  background: transparent;
-  max-width: calc(100vw - 2rem);
-  overflow: visible;
-}
+@layer components {
+  dialog.collage-dialog {
+    margin: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    width: calc(100vw - 2rem);
+    overflow: visible;
+  }
 
-dialog.collage-dialog:modal {
-  overscroll-behavior: contain;
-}
+  dialog.collage-dialog:modal {
+    overscroll-behavior: contain;
+  }
 
-dialog.collage-dialog::backdrop {
-  background: rgba(29, 22, 17, 0.58);
-  overflow: hidden;
-  overscroll-behavior: contain;
+  dialog.collage-dialog::backdrop {
+    background: rgba(29, 22, 17, 0.58);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 }
 
 /* Custom paper-styled scrollbar */

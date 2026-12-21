@@ -54,7 +54,7 @@ export function SoundPanel({ onClose, ...p }: Props) {
         pressedOutsideRef.current = false;
       }}
       onClick={(e) => e.stopPropagation()}
-      className="collage-dialog w-full max-w-md"
+      className="collage-dialog max-w-sm"
     >
       <div className="relative bg-[#FFFDF7] border-2 border-neutral-900 shadow-[5px_6px_0_rgba(0,0,0,.35)] p-6 text-neutral-900 rotate-[0.8deg]">
         <Tape className="-top-3 left-6 rotate-[-12deg]" />

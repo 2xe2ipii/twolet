@@ -55,19 +55,85 @@ export function Ransom({
   size = "text-3xl",
   pad = "px-2 py-1",
   className = "",
+  singleLine = false,
+  maxSize = "2.25rem",
+  minSize = "0.75rem",
 }: {
   text: string;
   size?: string;
   pad?: string;
   className?: string;
+  singleLine?: boolean;
+  maxSize?: string;
+  minSize?: string;
 }) {
+  // Group characters into words while preserving original char indices so
+  // pickScrap() stays deterministic and words never split mid-word on wrap.
+  const words: Array<Array<{ ch: string; index: number }>> = [];
+  let current: Array<{ ch: string; index: number }> = [];
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === " ") {
+      if (current.length > 0) {
+        words.push(current);
+        current = [];
+      }
+    } else {
+      current.push({ ch, index: i });
+    }
+  }
+  if (current.length > 0) words.push(current);
+
+  if (singleLine) {
+    const nonSpaceCount = words.reduce((sum, w) => sum + w.length, 0);
+    const spaceCount = Math.max(0, words.length - 1);
+    const effectiveUnits = Math.max(
+      1,
+      nonSpaceCount * 1.78 + spaceCount * 0.55 + 0.6
+    );
+    return (
+      <span
+        className={`block w-full [container-type:inline-size] ${className}`}
+        aria-label={text}
+      >
+        <span
+          className="inline-flex flex-nowrap items-center justify-center gap-[0.5em] py-1"
+          style={{
+            fontSize: `clamp(${minSize}, calc(100cqi / ${effectiveUnits.toFixed(2)}), ${maxSize})`,
+          }}
+        >
+          {words.map((word, wIdx) => (
+            <span
+              key={wIdx}
+              className="inline-flex flex-nowrap items-center gap-[0.16em]"
+            >
+              {word.map(({ ch, index }) => (
+                <Cutout
+                  key={index}
+                  ch={ch}
+                  index={index}
+                  size=""
+                  pad="px-[0.28em] py-[0.16em]"
+                />
+              ))}
+            </span>
+          ))}
+        </span>
+      </span>
+    );
+  }
+
   return (
     <span
-      className={`inline-flex flex-wrap justify-center gap-1 ${className}`}
+      className={`inline-flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 ${className}`}
       aria-label={text}
     >
-      {text.split("").map((ch, i) => (
-        <Cutout key={i} ch={ch} index={i} size={size} pad={pad} />
+      {words.map((word, wIdx) => (
+        <span key={wIdx} className="inline-flex flex-nowrap items-center gap-1">
+          {word.map(({ ch, index }) => (
+            <Cutout key={index} ch={ch} index={index} size={size} pad={pad} />
+          ))}
+        </span>
       ))}
     </span>
   );

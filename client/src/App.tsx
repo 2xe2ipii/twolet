@@ -208,7 +208,7 @@ export default function App() {
           setShowLeaveConfirm(false);
         }}
         onClick={(e) => e.stopPropagation()}
-        className="collage-dialog w-full max-w-sm"
+        className="collage-dialog max-w-sm"
       >
         <div className="relative bg-[#FFFDF7] border-2 border-neutral-900 p-6 shadow-[5px_6px_0_rgba(0,0,0,.35)] rotate-[-1deg] space-y-5 text-center">
           <Tape className="-top-3 left-1/2 -translate-x-1/2 rotate-[3deg]" />

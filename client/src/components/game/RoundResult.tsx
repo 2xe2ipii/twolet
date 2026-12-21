@@ -88,17 +88,13 @@ export function RoundResult({ state }: { state: GameState }) {
 
     return (
       <div className="fixed inset-0 z-[100] kraft-board flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-2xl flex flex-col max-h-[90vh] space-y-5">
+        <div className="w-full max-w-xl flex flex-col max-h-[90vh] space-y-5">
           <div className="shrink-0 text-center space-y-2">
-            <div className="inline-block rotate-[-1deg] bg-[#111] text-[#FFE066] px-3 py-0.5 font-black tracking-widest uppercase text-xs font-typewriter">
+            <div className="inline-block bg-[#111] text-[#FFE066] px-3 py-1 font-extrabold tracking-wider uppercase text-xs font-sans whitespace-nowrap">
               ROUND {roundNum} COMPLETE
             </div>
             <div>
-              <Ransom
-                text="ROUND SUMMARY"
-                size="text-2xl sm:text-3xl"
-                pad="px-1.5 py-1"
-              />
+              <Ransom text="ROUND SUMMARY" singleLine maxSize="2rem" />
             </div>
             <div className="flex items-center justify-center pt-1">
               <Owlet pose={owletPose} size={76} />
@@ -193,7 +189,7 @@ export function RoundResult({ state }: { state: GameState }) {
       <div className="fixed inset-0 z-[100] kraft-board flex flex-col items-center justify-center p-4">
         <PaperCard
           tilt={isMe ? -1.5 : 1.5}
-          className="w-full max-w-lg border-neutral-900 px-6 py-8 text-center space-y-6"
+          className="w-full max-w-md border-neutral-900 px-6 py-8 text-center space-y-6"
         >
           <Tape className="-top-3 left-8 rotate-[-15deg]" />
           <Tape className="-top-3 right-8 rotate-[15deg]" />
@@ -219,15 +215,17 @@ export function RoundResult({ state }: { state: GameState }) {
 
           {noPoint ? (
             <div>
-              <Ransom text="NO WINNER" size="text-3xl sm:text-4xl" />
+              <Ransom text="NO WINNER" singleLine maxSize="2.25rem" />
             </div>
           ) : (
             <div className="space-y-3 pt-1">
               <div>
                 <Ransom
                   text={(result.word || "").toUpperCase()}
-                  size="text-3xl sm:text-5xl"
-                  pad="px-2 py-1.5"
+                  singleLine={(result.word || "").length <= 16}
+                  maxSize="2.75rem"
+                  minSize="0.85rem"
+                  size="text-2xl sm:text-3xl"
                 />
               </div>
               {typeof result.points === "number" && result.points > 0 && (
@@ -274,17 +272,13 @@ export function RoundResult({ state }: { state: GameState }) {
 
   return (
     <div className="fixed inset-0 z-[100] kraft-board flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-2xl flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-xl flex flex-col max-h-[90vh]">
         <div className="shrink-0 text-center mb-4 space-y-2">
-          <div className="inline-block rotate-[-1deg] bg-[#111] text-[#FFE066] px-3 py-0.5 font-black tracking-widest uppercase text-xs font-typewriter">
+          <div className="inline-block bg-[#111] text-[#FFE066] px-3 py-1 font-extrabold tracking-wider uppercase text-xs font-sans whitespace-nowrap">
             ROUND {state.currentRound} COMPLETE
           </div>
           <div>
-            <Ransom
-              text="LEADERBOARD"
-              size="text-3xl sm:text-4xl"
-              pad="px-1.5 py-1"
-            />
+            <Ransom text="LEADERBOARD" singleLine maxSize="2.25rem" />
           </div>
           <div className="flex items-center justify-center pt-1">
             <Owlet pose={owletPose} size={74} />
