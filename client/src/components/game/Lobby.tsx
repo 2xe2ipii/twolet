@@ -203,9 +203,26 @@ export function Lobby({
     const duelDisabled = connectedPlayers.length >= 3;
     const minPlayers = settings?.minPlayers ?? 2;
     const maxPlayers = settings?.maxPlayers ?? (isRoyale ? 10 : 2);
+    const hasEnoughPlayers = connectedPlayers.length >= minPlayers;
+    const underMaxPlayers = connectedPlayers.length <= maxPlayers;
+    const allInLobby = connectedPlayers.every((p) => p.inLobby !== false);
+    const allReady = connectedPlayers.every((p) => p.ready);
     const canStart =
-      connectedPlayers.length >= minPlayers &&
-      connectedPlayers.length <= maxPlayers;
+      hasEnoughPlayers && underMaxPlayers && allInLobby && allReady;
+
+    let startDisabledReason = "";
+    if (!hasEnoughPlayers) {
+      startDisabledReason = `Need at least ${minPlayers} players (${connectedPlayers.length}/${minPlayers})`;
+    } else if (!underMaxPlayers) {
+      startDisabledReason = `Too many players (${connectedPlayers.length}/${maxPlayers})`;
+    } else if (!allInLobby) {
+      const count = connectedPlayers.filter((p) => p.inLobby === false).length;
+      startDisabledReason = `Waiting for ${count} ${count === 1 ? "player" : "players"} to return to Lobby`;
+    } else if (!allReady) {
+      const count = connectedPlayers.filter((p) => !p.ready).length;
+      startDisabledReason = `Waiting for ${count} ${count === 1 ? "player" : "players"} to ready up`;
+    }
+
     const me = players.find(
       (p) => p.key === state.playerKey || p.id === socket.id
     );
@@ -392,17 +409,25 @@ export function Lobby({
                           </span>
                         )}
                       </div>
-                      {!isRoyale && (
-                        <span
-                          className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full ${
-                            p.ready
-                              ? "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                              : "bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400"
-                          }`}
-                        >
-                          {p.ready ? "Ready" : "Not Ready"}
-                        </span>
-                      )}
+                      <span
+                        className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full ${
+                          !p.connected
+                            ? "bg-slate-200 dark:bg-slate-700 text-slate-400 dark:text-slate-500"
+                            : p.inLobby === false
+                              ? "bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                              : p.ready
+                                ? "bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                                : "bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        {!p.connected
+                          ? "Disconnected"
+                          : p.inLobby === false
+                            ? "On Match Over"
+                            : p.ready
+                              ? "Ready"
+                              : "Not Ready"}
+                      </span>
                     </div>
                   );
                 })}
@@ -497,43 +522,43 @@ export function Lobby({
 
           {/* Footer actions */}
           <div className="shrink-0 pt-4 border-t border-slate-200 dark:border-white/5 space-y-3">
-            {!isRoyale && (
-              <button
-                type="button"
-                onClick={onReady}
-                disabled={meReady}
-                className={`w-full py-2.5 rounded-xl font-black text-sm transition ${
-                  meReady
-                    ? "bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-default"
-                    : "bg-slate-100 dark:bg-slate-800 border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10"
-                }`}
-              >
-                {meReady ? "READY" : "MARK READY"}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onReady}
+              className={`w-full py-2.5 rounded-xl font-black text-sm transition cursor-pointer ${
+                meReady
+                  ? "bg-slate-200 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-700"
+                  : isRoyale
+                    ? "bg-purple-50 dark:bg-purple-500/10 border border-purple-500/40 text-purple-600 dark:text-purple-400 hover:bg-purple-100 dark:hover:bg-purple-500/20"
+                    : "bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-500/40 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/20"
+              }`}
+            >
+              {meReady ? "Cancel Ready" : "Ready"}
+            </button>
 
             {isHost ? (
-              <button
-                type="button"
-                onClick={onStartMatch}
-                disabled={!canStart}
-                className={`w-full py-4 rounded-xl font-black text-xl shadow-lg transition flex items-center justify-center gap-2 ${
-                  !canStart
-                    ? "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-slate-200 dark:border-slate-700"
-                    : accentBtn
-                }`}
-              >
-                {!canStart ? (
-                  `WAITING FOR PLAYERS (${connectedPlayers.length}/${minPlayers})...`
-                ) : (
-                  <>
-                    <Play size={20} fill="currentColor" /> START MATCH
-                  </>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={onStartMatch}
+                  disabled={!canStart}
+                  className={`w-full py-4 rounded-xl font-black text-xl shadow-lg transition flex items-center justify-center gap-2 ${
+                    !canStart
+                      ? "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-slate-200 dark:border-slate-700"
+                      : accentBtn
+                  }`}
+                >
+                  <Play size={20} fill="currentColor" /> START MATCH
+                </button>
+                {!canStart && startDisabledReason && (
+                  <p className="text-center text-xs font-bold text-slate-500 dark:text-slate-400">
+                    {startDisabledReason}
+                  </p>
                 )}
-              </button>
+              </div>
             ) : (
-              <div className="text-center text-slate-400 dark:text-slate-500 font-bold animate-pulse uppercase tracking-widest text-xs py-2">
-                Waiting for Host to start...
+              <div className="text-center text-slate-400 dark:text-slate-500 font-bold uppercase tracking-widest text-xs py-2">
+                {startDisabledReason || "Waiting for Host to start..."}
               </div>
             )}
           </div>

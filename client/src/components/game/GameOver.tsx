@@ -5,10 +5,12 @@ import { socket } from "../../socketClient";
 export function GameOver({
   state,
   onRematch,
+  onReturnToLobby,
   onLeaveRoom,
 }: {
   state: GameState;
   onRematch: () => void;
+  onReturnToLobby: () => void;
   onLeaveRoom: () => void;
 }) {
   // --- ROYALE GAME OVER ---
@@ -20,9 +22,6 @@ export function GameOver({
     const winners = sorted.filter((p) => p.score === topScore);
     const isDraw = state.matchDraw || winners.length > 1;
     const winnerNames = winners.map((w) => w.name).join(" & ");
-
-    const me = state.royalePlayers.find((p) => p.id === socket.id);
-    const isHost = me?.isHost;
 
     return (
       <div className="min-h-full flex flex-col items-center pt-10 px-4 pb-20 transition-colors">
@@ -153,21 +152,13 @@ export function GameOver({
         </div>
 
         <div className="mt-12 w-full max-w-sm space-y-3">
-          {!state.matchForfeit && (
-            <button
-              onClick={onRematch}
-              disabled={!isHost}
-              className={`w-full py-5 rounded-full font-black text-xl transition shadow-2xl 
-                      ${
-                        isHost
-                          ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:scale-105 active:scale-95 hover:bg-slate-800 dark:hover:bg-slate-200"
-                          : "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed border border-slate-300 dark:border-slate-700"
-                      }
-                  `}
-            >
-              {isHost ? "BACK TO LOBBY" : "WAITING FOR HOST..."}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onReturnToLobby}
+            className="w-full py-5 rounded-full font-black text-xl transition shadow-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:scale-105 active:scale-95 hover:bg-slate-800 dark:hover:bg-slate-200"
+          >
+            Return to Lobby
+          </button>
           <button
             type="button"
             onClick={onLeaveRoom}
@@ -255,33 +246,43 @@ export function GameOver({
         )}
 
         <div className="space-y-4 pt-4">
-          {!state.matchForfeit && (
-            <>
-              <button
-                onClick={onRematch}
-                disabled={!!meReady}
-                className={`w-full py-5 rounded-2xl font-black text-xl transition active:scale-[0.99] shadow-xl ${
-                  meReady
-                    ? "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default"
-                    : "bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200"
-                }`}
-              >
-                {meReady ? "REMATCH REQUESTED" : "REMATCH"}
-              </button>
+          {!state.isQuickMatch ? (
+            <button
+              type="button"
+              onClick={onReturnToLobby}
+              className="w-full py-5 rounded-2xl font-black text-xl transition active:scale-[0.99] shadow-xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200"
+            >
+              Return to Lobby
+            </button>
+          ) : (
+            !state.matchForfeit && (
+              <>
+                <button
+                  onClick={onRematch}
+                  disabled={!!meReady}
+                  className={`w-full py-5 rounded-2xl font-black text-xl transition active:scale-[0.99] shadow-xl ${
+                    meReady
+                      ? "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default"
+                      : "bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200"
+                  }`}
+                >
+                  {meReady ? "REMATCH REQUESTED" : "REMATCH"}
+                </button>
 
-              <div className="h-6 text-sm font-bold tracking-wide">
-                {meReady && !oppReady && (
-                  <span className="text-slate-400 dark:text-slate-500 animate-pulse">
-                    Waiting for opponent...
-                  </span>
-                )}
-                {!meReady && oppReady && (
-                  <span className="text-cyan-600 dark:text-cyan-400">
-                    {oppName} wants a rematch!
-                  </span>
-                )}
-              </div>
-            </>
+                <div className="h-6 text-sm font-bold tracking-wide">
+                  {meReady && !oppReady && (
+                    <span className="text-slate-400 dark:text-slate-500 animate-pulse">
+                      Waiting for opponent...
+                    </span>
+                  )}
+                  {!meReady && oppReady && (
+                    <span className="text-cyan-600 dark:text-cyan-400">
+                      {oppName} wants a rematch!
+                    </span>
+                  )}
+                </div>
+              </>
+            )
           )}
 
           <button

@@ -11,6 +11,9 @@ function setupRoyaleMatch(io, makeSocket, names, totalRounds = 3) {
   for (let i = 1; i < sockets.length; i++) {
     RoomManager.joinRoyaleByCode(io, sockets[i], room.code, room, names[i]);
   }
+  for (const p of room.players) {
+    RoomManager.toggleReady(io, room.code, room, p.key);
+  }
   RoomManager.startRoyaleGame(io, room.code, room, sockets[0].id, {
     totalRounds,
   });

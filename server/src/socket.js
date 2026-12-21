@@ -104,13 +104,30 @@ module.exports = (io) => {
       RoomManager.startRoyaleGame(io, code, room, socket.id, config);
     });
 
-    // Ready (Duel Lobby during #11; #12 extends to unified per-player toggle)
-    socket.on("player_ready", ({ roomCode, playerKey } = {}) => {
+    // Return to Lobby (per-player, code-based Rooms)
+    socket.on("return_to_lobby", ({ roomCode } = {}) => {
       const code = normalizeCode(roomCode);
       const room = RoomManager.getRoom(code);
       if (!room) return;
 
-      RoomManager.setPlayerReady(io, code, room, playerKey);
+      RoomManager.returnToLobby(io, code, room, socket.id);
+    });
+
+    // Ready / Cancel Ready toggle (and legacy player_ready alias)
+    socket.on("toggle_ready", ({ roomCode } = {}) => {
+      const code = normalizeCode(roomCode);
+      const room = RoomManager.getRoom(code);
+      if (!room) return;
+
+      RoomManager.toggleReady(io, code, room, socket.id);
+    });
+
+    socket.on("player_ready", ({ roomCode } = {}) => {
+      const code = normalizeCode(roomCode);
+      const room = RoomManager.getRoom(code);
+      if (!room) return;
+
+      RoomManager.toggleReady(io, code, room, socket.id);
     });
 
     // -------------------------
@@ -186,7 +203,7 @@ module.exports = (io) => {
       if (!room) return;
 
       if (room.mode === MODES.ROYALE) {
-        RoomManager.resetRoomToLobby(io, room.code, room, socket.id);
+        RoomManager.returnToLobby(io, room.code, room, socket.id);
         return;
       }
 

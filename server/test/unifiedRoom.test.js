@@ -311,6 +311,9 @@ describe("Unified Room, Host privileges, Match Settings, and 2-player Duel cap",
     });
     const rGuestKey = rRoom.players[1].key;
 
+    for (const p of rRoom.players) {
+      RoomManager.toggleReady(io, rRoom.code, rRoom, p.key);
+    }
     RoomManager.startMatch(io, rRoom.code, rRoom, rHost.id);
     t.mock.timers.tick(rRoom.match.settings.countdownMs);
 

@@ -260,7 +260,11 @@ const broadcastRoomState = (io, room) => {
 
 const buildSyncStatePayload = (room, player) => {
   const m = room.match;
-  const phase = computePhase(room);
+  const rawPhase = computePhase(room);
+  const phase =
+    rawPhase === PHASES.GAME_OVER && !room.isQuickMatch && player.inLobby
+      ? PHASES.LOBBY
+      : rawPhase;
   const isDuel = isDuelMode(room.mode);
   const role = isDuel ? roleOfKey(room, player.key) : null;
   const myMatchPlayer = m ? m.players.find((p) => p.key === player.key) : null;
@@ -645,7 +649,18 @@ const applyMatchResult = (
   { match, effects },
   { broadcast = true } = {}
 ) => {
+  const prevPhase = room.match?.phase || null;
   room.match = match;
+  if (
+    !room.isQuickMatch &&
+    prevPhase !== MATCH_PHASES.MATCH_OVER &&
+    match.phase === MATCH_PHASES.MATCH_OVER
+  ) {
+    room.players.forEach((p) => {
+      p.inLobby = false;
+      p.ready = false;
+    });
+  }
   const isDuel = isDuelMode(room.mode);
   for (const msg of effects.messages) {
     if (isDuel) emitDuelMessage(io, code, room, msg);
@@ -691,7 +706,7 @@ const updateRoomSettings = (
     return false;
   }
 
-  if (computePhase(room) !== PHASES.LOBBY) {
+  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
     io.to(requesterId).emit(
       "error_message",
       "Cannot change settings during a match"
@@ -734,7 +749,7 @@ const updateRoomSettings = (
 
 const startMatch = (io, code, room, requesterId, overrides = {}) => {
   if (!room || room.isQuickMatch) return false;
-  if (computePhase(room) !== PHASES.LOBBY) return false;
+  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
 
   if (!requesterId || room.hostId !== requesterId) {
     if (requesterId) {
@@ -784,10 +799,26 @@ const startMatch = (io, code, room, requesterId, overrides = {}) => {
     return false;
   }
 
+  if (!connectedPlayers.every((p) => p.inLobby)) {
+    io.to(requesterId).emit(
+      "error_message",
+      "Wait for all players to return to the lobby"
+    );
+    return false;
+  }
+
+  if (!connectedPlayers.every((p) => p.ready)) {
+    io.to(requesterId).emit("error_message", "All players must be ready");
+    return false;
+  }
+
+  clearAllTimers(room);
   room.settings = settings;
+  room.players = room.players.filter((p) => p.connected);
   room.players.forEach((p) => {
     p.ready = false;
     p.rematchRequested = false;
+    p.inLobby = true;
   });
 
   const matchMode = isDuelMode(room.mode)
@@ -814,7 +845,9 @@ const startRoyaleGame = (io, code, room, requesterId = null, config = {}) => {
 // -------------------- Player Actions --------------------
 
 const setPlayerName = (io, room, playerKey, name) => {
-  if (!room || room.match) return;
+  if (!room || (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER)) {
+    return;
+  }
   const clean = cleanPlayerName(name);
   if (!clean) return;
   const p = getPlayerByKey(room, playerKey);
@@ -826,17 +859,40 @@ const setPlayerName = (io, room, playerKey, name) => {
 
 const setRoyalePlayerName = setPlayerName;
 
-const setPlayerReady = (io, _code, room, roleOrKey) => {
-  if (!room || room.match) return;
-  const player =
-    roleOrKey === "p1" || roleOrKey === "p2"
-      ? getPlayerByKey(room, keyOfRole(room, roleOrKey))
-      : getPlayerByKey(room, roleOrKey);
-  if (!player) return;
-
-  player.ready = true;
-  broadcastRoomState(io, room);
+const resolvePlayer = (room, playerKeyOrId) => {
+  if (!room || !playerKeyOrId) return null;
+  if (playerKeyOrId === "p1" || playerKeyOrId === "p2") {
+    return getPlayerByKey(room, keyOfRole(room, playerKeyOrId));
+  }
+  return (
+    getPlayerByKey(room, playerKeyOrId) || getPlayerById(room, playerKeyOrId)
+  );
 };
+
+const returnToLobby = (io, _code, room, playerKeyOrSocketId) => {
+  if (!room || room.isQuickMatch) return false;
+  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
+  const me = resolvePlayer(room, playerKeyOrSocketId);
+  if (!me || !me.connected) return false;
+
+  me.inLobby = true;
+  me.ready = false;
+  broadcastRoomState(io, room);
+  return true;
+};
+
+const toggleReady = (io, _code, room, playerKeyOrSocketId) => {
+  if (!room || room.isQuickMatch) return false;
+  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
+  const me = resolvePlayer(room, playerKeyOrSocketId);
+  if (!me || !me.connected || !me.inLobby) return false;
+
+  me.ready = !me.ready;
+  broadcastRoomState(io, room);
+  return true;
+};
+
+const setPlayerReady = toggleReady;
 
 const submitDuelLetter = (io, code, room, playerKey, letter) => {
   if (!room || !isDuelMode(room.mode) || !room.match) return;
@@ -991,11 +1047,8 @@ const handleLeaveRoom = (io, code, room, socketId) => {
     return;
   }
 
-  // Match Over -> leave cleanly without disturbing remaining players
-  player.connected = false;
-  player.id = null;
-  player.ready = false;
-  player.rematchRequested = false;
+  // Match Over -> remove leaver cleanly without disturbing remaining players
+  room.players = room.players.filter((p) => p.id !== socketId);
   leaveSocketRoom(io, code, socketId);
 
   if (!room.players.some((p) => p.connected)) {
@@ -1307,6 +1360,8 @@ module.exports = {
 
   // player actions
   setPlayerName,
+  returnToLobby,
+  toggleReady,
   setPlayerReady,
   submitDuelLetter,
   submitDuelWord,
