@@ -1,0 +1,17 @@
+{
+  "name": "twolet",
+  "private": true,
+  "scripts": {
+    "test": "npm --prefix server test",
+    "typecheck": "npm --prefix client run typecheck",
+    "build": "npm --prefix client run build",
+    "lint": "npm --prefix client run lint",
+    "check": "npm run test && npm run typecheck",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
+    "prettier": "^3.10.3"
+  }
+}
