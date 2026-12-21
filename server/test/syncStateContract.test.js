@@ -10,6 +10,9 @@ function startDuelRoom(io, s1, s2) {
     name: "Player 1",
   });
   RoomManager.joinRoomByCode(io, s2, room.code, "Player 2");
+  for (const p of room.players) {
+    RoomManager.toggleReady(io, room.code, room, p.key);
+  }
   RoomManager.startMatch(io, room.code, room, s1.id);
   return room;
 }

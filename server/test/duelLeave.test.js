@@ -21,6 +21,8 @@ describe("Duel Leave and Ghost-Match fix (RoomManager)", () => {
     const p2Key = room.players[1].key;
 
     // Start Duel -> Countdown -> Pick -> Race
+    RoomManager.toggleReady(io, room.code, room, p1Key);
+    RoomManager.toggleReady(io, room.code, room, p2Key);
     RoomManager.startMatch(io, room.code, room, s1.id);
     t.mock.timers.tick(room.match.settings.countdownMs);
     RoomManager.submitDuelLetter(io, room.code, room, p1Key, "S");

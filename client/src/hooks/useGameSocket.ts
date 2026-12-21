@@ -210,9 +210,18 @@ export function useGameSocket(
     }
   };
 
-  const sendReady = () => {
+  const toggleReady = () => {
     const { roomCode, playerKey } = stateRef.current;
-    socket.emit("player_ready", { roomCode, playerKey });
+    if (!roomCode) return;
+    socket.emit("toggle_ready", { roomCode, playerKey });
+  };
+
+  const sendReady = toggleReady;
+
+  const returnToLobby = () => {
+    const { roomCode, playerKey } = stateRef.current;
+    if (!roomCode) return;
+    socket.emit("return_to_lobby", { roomCode, playerKey });
   };
 
   const submitLetter = (l: string) => {
@@ -368,11 +377,30 @@ export function useGameSocket(
     }) => {
       if (!isInRoom()) return;
       const nextMode = data.mode ?? stateRef.current.mode;
-      const nextPhase = data.phase ?? stateRef.current.phase;
       const nextPlayers = data.players ?? stateRef.current.roomPlayers;
       const myKey = stateRef.current.playerKey;
       const myIndex = nextPlayers.findIndex((p) => p.key === myKey);
+      const me = myIndex >= 0 ? nextPlayers[myIndex] : undefined;
       const isDuel = nextMode === "1v1";
+      const isQuickMatch =
+        typeof data.isQuickMatch === "boolean"
+          ? data.isQuickMatch
+          : stateRef.current.isQuickMatch;
+
+      let nextPhase: GameState["phase"] = data.phase ?? stateRef.current.phase;
+      if (!isQuickMatch) {
+        if (nextPhase === "GAME_OVER") {
+          nextPhase = me?.inLobby === true ? "LOBBY" : "GAME_OVER";
+        } else if (
+          stateRef.current.phase === "GAME_OVER" &&
+          nextPhase === "LOBBY" &&
+          me?.inLobby !== true
+        ) {
+          nextPhase = "GAME_OVER";
+        }
+      }
+
+      const isPreMatchLobby = data.phase === "LOBBY";
 
       updateState({
         mode: nextMode,
@@ -383,9 +411,22 @@ export function useGameSocket(
         ...(data.hostKey !== undefined ? { hostKey: data.hostKey } : {}),
         ...(data.hostId !== undefined ? { hostId: data.hostId } : {}),
         ...(nextPhase === "LOBBY"
-          ? { matchForfeit: false, matchDraw: false }
-          : {}),
-        ...(typeof data.draw === "boolean" ? { matchDraw: data.draw } : {}),
+          ? {
+              matchForfeit: false,
+              matchDraw: false,
+              matchWord: "",
+              matchPoints: null,
+              matchWinnerRole: null,
+              matchPaused: false,
+              pausedRemainingMs: null,
+              roundResult: null,
+              activeLetters: [],
+              lockedLetter: null,
+              rematchStatus: null,
+            }
+          : typeof data.draw === "boolean"
+            ? { matchDraw: data.draw }
+            : {}),
         ...(data.settings !== undefined
           ? { matchSettings: data.settings }
           : {}),
@@ -393,16 +434,20 @@ export function useGameSocket(
         royalePlayers: nextPlayers,
         ...(isDuel
           ? {
-              myRole:
-                myIndex === 0
-                  ? "p1"
-                  : myIndex === 1
-                    ? "p2"
-                    : stateRef.current.myRole,
-              names: {
-                p1: nextPlayers[0]?.name ?? "Player 1",
-                p2: nextPlayers[1]?.name ?? "Player 2",
-              },
+              ...(isPreMatchLobby
+                ? {
+                    myRole:
+                      myIndex === 0
+                        ? "p1"
+                        : myIndex === 1
+                          ? "p2"
+                          : stateRef.current.myRole,
+                    names: {
+                      p1: nextPlayers[0]?.name ?? "Player 1",
+                      p2: nextPlayers[1]?.name ?? "Player 2",
+                    },
+                  }
+                : {}),
               readyStatus: {
                 p1: Boolean(nextPlayers[0]?.ready),
                 p2: Boolean(nextPlayers[1]?.ready),
@@ -419,7 +464,9 @@ export function useGameSocket(
             : typeof data.settings?.rounds === "number"
               ? data.settings.rounds
               : stateRef.current.totalRounds,
-        ...(data.letters !== undefined ? { activeLetters: data.letters } : {}),
+        ...(nextPhase !== "LOBBY" && data.letters !== undefined
+          ? { activeLetters: data.letters }
+          : {}),
         ...(data.roundEndsAt !== undefined
           ? { roundEndsAt: data.roundEndsAt }
           : {}),
@@ -722,10 +769,12 @@ export function useGameSocket(
             const existing = entry.id ? existingById.get(entry.id) : undefined;
             return {
               id: entry.id || entry.key || entry.name,
+              key: entry.key,
               name: entry.name,
               score: entry.score,
               isHost: payload.forfeit ? false : Boolean(existing?.isHost),
               connected: existing ? existing.connected : false,
+              inLobby: false,
               ready: false,
             };
           });
@@ -894,6 +943,8 @@ export function useGameSocket(
     acceptMatch,
     declineMatch,
     sendReady,
+    toggleReady,
+    returnToLobby,
     submitLetter,
     submitWord,
     sendTyping,

@@ -99,34 +99,30 @@ module.exports = (io) => {
       RoomManager.startRoyaleGame(io, code, room, socket.id, config);
     });
 
-    // Ready (Duel Lobby during #11; #12 extends to unified per-player toggle)
-    socket.on("player_ready", ({ roomCode, playerKey } = {}) => {
-      const code = normalizeCode(roomCode);
-      const room = RoomManager.getRoom(code);
-      if (!room) return;
-
-      RoomManager.setPlayerReady(io, code, room, playerKey, socket.id);
-    });
-
-    socket.on("toggle_ready", ({ roomCode } = {}) => {
-      const code = normalizeCode(roomCode);
-      const room = RoomManager.getRoom(code);
-      if (!room) return;
-      if (room.isQuickMatch) {
-        socket.emit("error_message", "Ready is not available in Quick Match");
-      }
-    });
-
+    // Return to Lobby (per-player, code-based Rooms)
     socket.on("return_to_lobby", ({ roomCode } = {}) => {
       const code = normalizeCode(roomCode);
       const room = RoomManager.getRoom(code);
       if (!room) return;
-      if (room.isQuickMatch) {
-        socket.emit(
-          "error_message",
-          "Return to Lobby is not available in Quick Match"
-        );
-      }
+
+      RoomManager.returnToLobby(io, code, room, socket.id);
+    });
+
+    // Ready / Cancel Ready toggle (and legacy player_ready alias)
+    socket.on("toggle_ready", ({ roomCode } = {}) => {
+      const code = normalizeCode(roomCode);
+      const room = RoomManager.getRoom(code);
+      if (!room) return;
+
+      RoomManager.toggleReady(io, code, room, socket.id);
+    });
+
+    socket.on("player_ready", ({ roomCode } = {}) => {
+      const code = normalizeCode(roomCode);
+      const room = RoomManager.getRoom(code);
+      if (!room) return;
+
+      RoomManager.toggleReady(io, code, room, socket.id);
     });
 
     // -------------------------
@@ -196,15 +192,10 @@ module.exports = (io) => {
       if (oppId) io.to(oppId).emit("opponent_typing", { typing: false });
     });
 
-    // Rematch (Duel) / Return to Lobby (Royale, reworked in #12/#14)
+    // Rematch (Quick Match Duel Sprint only; code-based Rooms use return_to_lobby)
     socket.on("request_rematch", ({ roomCode, playerKey } = {}) => {
       const room = RoomManager.getRoom(normalizeCode(roomCode));
       if (!room) return;
-
-      if (room.mode === MODES.ROYALE) {
-        RoomManager.resetRoomToLobby(io, room.code, room, socket.id);
-        return;
-      }
 
       RoomManager.handleRematchRequest(
         io,
