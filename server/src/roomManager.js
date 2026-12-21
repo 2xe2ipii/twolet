@@ -15,12 +15,7 @@ const {
 
 const { MATCH_MODES, MATCH_PHASES, createMatch, act } = require("./match");
 
-const {
-  randomLetter,
-  randId,
-  generateRoomCode,
-  validateMove,
-} = require("./utils");
+const { randId, generateRoomCode } = require("./utils");
 
 const rooms = Object.create(null);
 const pendingMatches = Object.create(null); // 1v1 queue matches waiting for accept
@@ -32,7 +27,7 @@ const clearTimer = (id) => {
   if (id) clearTimeout(id);
 };
 
-const clearDuelWakeTimer = (room) => {
+const clearWakeTimer = (room) => {
   if (!room) return;
   clearTimer(room.wakeTimeoutId);
   room.wakeTimeoutId = null;
@@ -42,17 +37,7 @@ const clearDuelWakeTimer = (room) => {
 const clearAllTimers = (room) => {
   if (!room) return;
 
-  clearDuelWakeTimer(room);
-
-  clearTimer(room.preTimeoutId);
-  clearTimer(room.pickTimeoutId);
-  clearTimer(room.roundTimeoutId);
-  clearTimer(room.resultTimeoutId);
-
-  room.preTimeoutId = null;
-  room.pickTimeoutId = null;
-  room.roundTimeoutId = null;
-  room.resultTimeoutId = null;
+  clearWakeTimer(room);
 
   // Classic disconnect timers
   if (room.mode === MODES?.CLASSIC || room.mode == null) {
@@ -103,20 +88,14 @@ const WIRE_PHASE_BY_MATCH_PHASE = {
 
 // Phase computation
 const computePhase = (room) => {
-  if (!room) return PHASES.LOBBY;
-  if (room.mode !== MODES.ROYALE) {
-    if (!room.match) return PHASES.LOBBY;
-    return WIRE_PHASE_BY_MATCH_PHASE[room.match.phase] || PHASES.LOBBY;
-  }
-  if (room.matchOver) return PHASES.GAME_OVER;
-  if (room.resultActive) return PHASES.ROUND_RESULT;
-  if (room.preActive) return PHASES.PRE;
-  if (room.roundActive) return PHASES.RACING;
-  if (room.pickingActive) return PHASES.PICKING;
-  return PHASES.LOBBY;
+  if (!room || !room.match) return PHASES.LOBBY;
+  return WIRE_PHASE_BY_MATCH_PHASE[room.match.phase] || PHASES.LOBBY;
 };
 
 // -------------------- Royale Helpers --------------------
+
+const royaleSocketIdOfKey = (room, key) =>
+  room.players.find((p) => p.key === key)?.id || null;
 
 const getNextHost = (room) => {
   if (!room || !room.players) return null;
@@ -131,35 +110,38 @@ const updateRoyaleHost = (io, room) => {
   }
 };
 
-const sortLeaderboardCopy = (players) =>
-  [...players].sort((a, b) => (b.score || 0) - (a.score || 0));
-
 const broadcastRoyaleState = (io, room) => {
   if (!room || room.mode !== MODES.ROYALE) return;
 
-  const playerList = room.players.map((p) => ({
-    id: p.id,
-    name: p.name,
-    score: p.score,
-    isHost: p.id === room.hostId,
-    connected: p.connected,
-    ready: p.ready,
-    finishedRound: !!p.finishedRound,
-    roundPoints: p.roundPoints || 0,
-  }));
+  const m = room.match;
+  const phase = computePhase(room);
+
+  const playerList = room.players.map((p) => {
+    const mp = m ? m.players.find((x) => x.key === p.key) : null;
+    return {
+      id: p.id,
+      name: p.name,
+      score: mp ? mp.score : 0,
+      isHost: p.id === room.hostId,
+      connected: mp ? mp.connected : p.connected,
+      ready: p.ready,
+      finishedRound: mp ? mp.finishedRound : false,
+      roundPoints: mp ? mp.roundPoints : 0,
+    };
+  });
 
   io.to(room.code).emit("royale_state_update", {
-    phase: computePhase(room),
+    phase,
     players: playerList,
-    round: room.currentRound,
-    totalRounds: room.settings
-      ? room.settings.rounds
+    round: m ? m.round : 0,
+    totalRounds: m
+      ? m.settings.rounds
       : DEFAULT_MATCH_SETTINGS[MODES.ROYALE].rounds,
-    settings: room.settings,
-    letters: room.activeLetters,
-    roundEndsAt: room.roundEndsAt,
-    resultEndsAt: room.resultEndsAt,
-    preEndsAt: room.preEndsAt,
+    settings: m ? m.settings : null,
+    letters: m ? m.letterPair : [],
+    roundEndsAt: phase === PHASES.RACING ? m.phaseEndsAt : null,
+    resultEndsAt: phase === PHASES.ROUND_RESULT ? m.phaseEndsAt : null,
+    preEndsAt: phase === PHASES.PRE ? m.phaseEndsAt : null,
   });
 };
 
@@ -187,53 +169,31 @@ const handleLeaveRoom = (io, code, room, socketId) => {
   handleDisconnect(io, code, room, socketId);
 };
 
-// NEW: Reset Royale to Lobby (Host only)
-// Intended to be triggered at GAME_OVER so the same lobby can restart.
-// - Keeps the room + players
-// - Clears timers and round/game state
-// - Resets all player scores/ready/round flags
+// Reset Royale to Lobby (Host only)
 const resetRoyaleToLobby = (io, code, room, socketId) => {
   if (!room || room.mode !== MODES.ROYALE) return;
   if (room.hostId !== socketId) return;
 
   clearAllTimers(room);
-
-  room.matchOver = false;
-  room.settings = null;
-  room.currentRound = 0;
-  room.roundActive = false;
-  room.resultActive = false;
-  room.preActive = false;
-  room.pickingActive = false;
-
-  room.activeLetters = [];
-  room.roundWinners = [];
-  room.lastWinningWord = null;
-
-  room.preEndsAt = null;
-  room.roundEndsAt = null;
-  room.resultEndsAt = null;
+  room.match = null;
 
   room.players.forEach((p) => {
-    p.score = 0;
     p.ready = false;
-    p.finishedRound = false;
-    p.roundPoints = 0;
   });
 
   broadcastRoyaleState(io, room);
 };
 
-// -------------------- Duel Match Driver --------------------
+// -------------------- Match Driver (Duel + Royale) --------------------
 
-const scheduleDuelWake = (io, code, room, wakeAt) => {
+const scheduleWake = (io, code, room, wakeAt) => {
   if (
     room.wakeAt === wakeAt &&
     (wakeAt === null || room.wakeTimeoutId !== null)
   ) {
     return;
   }
-  clearDuelWakeTimer(room);
+  clearWakeTimer(room);
   if (wakeAt == null) return;
 
   room.wakeAt = wakeAt;
@@ -243,7 +203,7 @@ const scheduleDuelWake = (io, code, room, wakeAt) => {
     if (!still || !still.match) return;
     still.wakeTimeoutId = null;
     still.wakeAt = null;
-    dispatchDuelAction(io, code, still, { type: "Wake" }, Date.now());
+    dispatchMatchAction(io, code, still, { type: "Wake" }, Date.now());
   }, delay);
 };
 
@@ -308,18 +268,83 @@ const emitDuelMessage = (io, code, room, msg) => {
   }
 };
 
-const applyDuelResult = (io, code, room, { match, effects }) => {
-  room.match = match;
-  for (const msg of effects.messages) {
-    emitDuelMessage(io, code, room, msg);
+const emitRoyaleMessage = (io, code, room, msg) => {
+  let target = null;
+  if (msg.to === "all") {
+    target = io.to(code);
+  } else {
+    const sid = royaleSocketIdOfKey(room, msg.to);
+    if (sid) target = io.to(sid);
   }
-  scheduleDuelWake(io, code, room, effects.wakeAt);
+  if (!target) return;
+
+  switch (msg.type) {
+    case "Countdown":
+      target.emit("pre_game", {
+        endsAt: msg.payload.endsAt,
+        settings: msg.payload.settings,
+      });
+      break;
+    case "Race":
+      target.emit("round_start", {
+        letters: msg.payload.letterPair,
+        endsAt: msg.payload.endsAt,
+        round: msg.payload.round,
+      });
+      break;
+    case "AttemptFailed":
+      target.emit("attempt_failed", {
+        text: msg.payload.text,
+        reason: msg.payload.reason,
+        playerId: royaleSocketIdOfKey(room, msg.payload.playerKey),
+      });
+      break;
+    case "Finish":
+      target.emit("royale_submission", {
+        playerId: royaleSocketIdOfKey(room, msg.payload.playerKey),
+        points: msg.payload.points,
+        rank: msg.payload.rank,
+        word: msg.payload.word,
+      });
+      break;
+    case "RoundResult":
+      target.emit("round_result", {
+        winnerName: msg.payload.winnerName,
+        word: msg.payload.word,
+        endsAt: msg.payload.endsAt,
+        round: msg.payload.round,
+      });
+      break;
+    case "MatchOver":
+      target.emit("match_over", {
+        leaderboard: msg.payload.leaderboard.map((entry) => ({
+          id: royaleSocketIdOfKey(room, entry.playerKey),
+          key: entry.playerKey,
+          name: entry.name,
+          score: entry.score,
+        })),
+      });
+      break;
+  }
 };
 
-const dispatchDuelAction = (io, code, room, action, now = Date.now()) => {
+const applyMatchResult = (io, code, room, { match, effects }) => {
+  room.match = match;
+  const isRoyale = room.mode === MODES.ROYALE;
+  for (const msg of effects.messages) {
+    if (isRoyale) emitRoyaleMessage(io, code, room, msg);
+    else emitDuelMessage(io, code, room, msg);
+  }
+  if (isRoyale && effects.messages.some((m) => m.type !== "AttemptFailed")) {
+    broadcastRoyaleState(io, room);
+  }
+  scheduleWake(io, code, room, effects.wakeAt);
+};
+
+const dispatchMatchAction = (io, code, room, action, now = Date.now()) => {
   if (!room || !room.match) return;
   const result = act(room.match, action, now);
-  applyDuelResult(io, code, room, result);
+  applyMatchResult(io, code, room, result);
 };
 
 const duelScores = (room) => {
@@ -329,38 +354,57 @@ const duelScores = (room) => {
   return { p1: p1 ? p1.score : 0, p2: p2 ? p2.score : 0 };
 };
 
-const startPreGame = (io, code, room) => {
-  if (!room || room.matchOver || room.mode !== MODES.ROYALE) return;
-  clearAllTimers(room);
+// -------------------- Royale Room Actions --------------------
 
-  room.pickingActive = false;
-  room.roundActive = false;
-  room.resultActive = false;
+const createRoyaleRoom = (io, socket) => {
+  const room = createRoom(MODES.ROYALE);
 
-  room.preActive = true;
-  room.preEndsAt = Date.now() + room.settings.countdownMs;
+  const host = {
+    id: socket.id,
+    key: randId(18),
+    name: "Host",
+    connected: true,
+    ready: false,
+  };
 
-  io.to(code).emit("pre_game", {
-    endsAt: room.preEndsAt,
-    settings: room.settings,
+  room.players.push(host);
+  room.hostId = host.id;
+
+  socket.join(room.code);
+
+  socket.emit("joined_room", {
+    code: room.code,
+    mode: MODES.ROYALE,
+    playerKey: host.key,
+    hostId: room.hostId,
   });
 
-  room.preTimeoutId = setTimeout(() => {
-    const still = rooms[code];
-    if (!still) return;
-
-    still.preActive = false;
-    startRoyaleRound(io, code, still);
-  }, room.settings.countdownMs);
+  broadcastRoyaleState(io, room);
+  return room;
 };
 
-// -------------------- Royale Flow --------------------
+const setRoyalePlayerName = (io, room, playerKey, name) => {
+  if (!room || room.mode !== MODES.ROYALE) return;
+  const p = room.players.find((x) => x.key === playerKey);
+  if (!p) return;
+
+  p.name = name;
+  if (room.match) {
+    dispatchMatchAction(
+      io,
+      room.code,
+      room,
+      { type: "SetName", playerKey, name },
+      Date.now()
+    );
+  }
+  broadcastRoyaleState(io, room);
+};
 
 const startRoyaleGame = (io, code, room, requesterId = null, config = {}) => {
   if (!room || room.mode !== MODES.ROYALE) return;
   if (computePhase(room) !== PHASES.LOBBY) return;
 
-  // Optional host-only gate
   if (requesterId && room.hostId && requesterId !== room.hostId) return;
 
   const settings = buildMatchSettings(MODES.ROYALE, {
@@ -368,177 +412,38 @@ const startRoyaleGame = (io, code, room, requesterId = null, config = {}) => {
   });
 
   const connectedPlayers = room.players.filter((p) => p.connected);
-  if (connectedPlayers.length < settings.minPlayers) return;
-
-  room.settings = settings;
-
-  room.matchOver = false;
-  room.currentRound = 1;
-
-  room.roundWinners = [];
-  room.lastWinningWord = null;
+  if (connectedPlayers.length < settings.minPlayers) {
+    if (requesterId) {
+      io.to(requesterId).emit(
+        "error_message",
+        `Need at least ${settings.minPlayers} players!`
+      );
+    }
+    return;
+  }
 
   room.players.forEach((p) => {
-    p.score = 0;
     p.ready = false;
-    p.finishedRound = false;
-    p.roundPoints = 0;
   });
 
-  startPreGame(io, code, room);
-  broadcastRoyaleState(io, room);
-};
+  const players = connectedPlayers.map((p) => ({
+    key: p.key,
+    name: p.name,
+  }));
 
-const startRoyaleRound = (io, code, room) => {
-  if (!room || room.matchOver || room.mode !== MODES.ROYALE) return;
-  clearAllTimers(room);
-
-  room.preActive = false;
-  room.resultActive = false;
-  room.pickingActive = false;
-
-  room.roundActive = true;
-
-  room.roundWinners = [];
-  room.lastWinningWord = null;
-
-  room.activeLetters = [randomLetter(), randomLetter()];
-
-  // Reset round stats for all players
-  room.players.forEach((p) => {
-    p.finishedRound = false;
-    p.roundPoints = 0;
-  });
-
-  room.roundEndsAt = Date.now() + room.settings.raceMs;
-
-  io.to(code).emit("round_start", {
-    letters: room.activeLetters,
-    endsAt: room.roundEndsAt,
-    round: room.currentRound,
-  });
-
-  broadcastRoyaleState(io, room);
-
-  room.roundTimeoutId = setTimeout(() => {
-    const still = rooms[code];
-    if (!still || still.matchOver || !still.roundActive) return;
-    finishRoyaleRound(io, code, still);
-  }, room.settings.raceMs);
+  const result = createMatch(MATCH_MODES.ROYALE, settings, players, Date.now());
+  applyMatchResult(io, code, room, result);
 };
 
 const submitRoyaleWord = (io, code, room, playerKey, word) => {
-  if (!room || room.mode !== MODES.ROYALE) return;
-  if (!room.roundActive) return;
-
-  const player = room.players.find((p) => p.key === playerKey);
-  if (!player || !player.connected) return;
-
-  // Already finished this round?
-  if (player.finishedRound) return;
-
-  const { isValid, reason, cleanWord } = validateMove(
-    word,
-    room.activeLetters[0],
-    room.activeLetters[1],
-    room.settings.minAnswerLength
+  if (!room || room.mode !== MODES.ROYALE || !room.match) return;
+  dispatchMatchAction(
+    io,
+    code,
+    room,
+    { type: "Attempt", playerKey, word },
+    Date.now()
   );
-
-  if (!isValid) {
-    io.to(player.id).emit("attempt_failed", {
-      text: word,
-      reason,
-      playerId: player.id,
-    });
-    return;
-  }
-
-  // Valid move
-  room.roundWinners.push(player.id);
-  player.finishedRound = true;
-
-  const rankIndex = room.roundWinners.length - 1;
-  const points =
-    rankIndex < room.settings.pointsTable.length
-      ? room.settings.pointsTable[rankIndex]
-      : room.settings.pointsAfterTable;
-
-  player.score += points;
-  player.roundPoints = points;
-
-  if (rankIndex === 0) {
-    room.lastWinningWord = cleanWord;
-  }
-
-  io.to(code).emit("royale_submission", {
-    playerId: player.id,
-    points,
-    rank: rankIndex + 1,
-    word: cleanWord,
-  });
-
-  broadcastRoyaleState(io, room);
-
-  // End early if all connected players finished
-  const activePlayers = room.players.filter((p) => p.connected);
-  if (room.roundWinners.length >= activePlayers.length) {
-    finishRoyaleRound(io, code, room);
-  }
-};
-
-const finishRoyaleRound = (io, code, room) => {
-  if (!room || room.mode !== MODES.ROYALE) return;
-
-  clearAllTimers(room);
-
-  const maxRounds = room.settings.rounds;
-  const isLastRound = room.currentRound >= maxRounds;
-
-  // --- FIX: IMMEDIATE GAME OVER IF LAST ROUND ---
-  if (isLastRound) {
-    room.matchOver = true;
-    room.roundActive = false;
-    room.resultActive = false; // Do not go to result phase
-
-    // Calculate final scores/leaderboard
-    io.to(code).emit("match_over", {
-      leaderboard: sortLeaderboardCopy(room.players),
-    });
-
-    broadcastRoyaleState(io, room);
-    return;
-  }
-  // ----------------------------------------------
-
-  room.roundActive = false;
-  room.resultActive = true;
-
-  const resultMs = room.settings.roundResultMs;
-  room.resultEndsAt = Date.now() + resultMs;
-
-  const roundWinnerId =
-    room.roundWinners.length > 0 ? room.roundWinners[0] : null;
-  const winnerName = roundWinnerId
-    ? room.players.find((p) => p.id === roundWinnerId)?.name
-    : null;
-
-  io.to(code).emit("round_result", {
-    winnerName: winnerName || null,
-    word: room.lastWinningWord || null,
-    endsAt: room.resultEndsAt,
-    round: room.currentRound,
-  });
-
-  broadcastRoyaleState(io, room);
-
-  room.resultTimeoutId = setTimeout(() => {
-    const still = rooms[code];
-    if (!still) return;
-
-    still.currentRound += 1;
-    still.resultActive = false;
-    startRoyaleRound(io, code, still);
-  }, resultMs);
 };
 
 // -------------------- Room Creation --------------------
@@ -546,39 +451,15 @@ const finishRoyaleRound = (io, code, room) => {
 const createRoom = (mode = MODES?.CLASSIC ?? "classic") => {
   const code = generateRoomCode(rooms);
 
-  const base = {
-    code,
-    mode,
-    settings: null,
-
-    // State
-    preActive: false,
-    pickingActive: false,
-    roundActive: false,
-    resultActive: false,
-    matchOver: false,
-
-    // Timers + EndsAt
-    preEndsAt: null,
-    pickEndsAt: null,
-    roundEndsAt: null,
-    resultEndsAt: null,
-
-    preTimeoutId: null,
-    pickTimeoutId: null,
-    roundTimeoutId: null,
-    resultTimeoutId: null,
-  };
-
   if (mode === MODES.ROYALE) {
     rooms[code] = {
-      ...base,
-      players: [], // { id, key, name, score, connected, ready, finishedRound, roundPoints }
+      code,
+      mode,
+      match: null,
+      wakeTimeoutId: null,
+      wakeAt: null,
+      players: [], // { id, key, name, connected, ready }
       hostId: null,
-      currentRound: 1,
-      activeLetters: [],
-      roundWinners: [],
-      lastWinningWord: null,
       disconnectTimeouts: Object.create(null),
     };
     return rooms[code];
@@ -631,13 +512,13 @@ const setPlayerReady = (io, code, room, role) => {
       { key: room.p2Key, name: room.p2Name },
     ];
     const result = createMatch(MATCH_MODES.DUEL, settings, players, Date.now());
-    applyDuelResult(io, code, room, result);
+    applyMatchResult(io, code, room, result);
   }
 };
 
 const submitDuelLetter = (io, code, room, playerKey, letter) => {
   if (!room || room.mode === MODES.ROYALE || !room.match) return;
-  dispatchDuelAction(
+  dispatchMatchAction(
     io,
     code,
     room,
@@ -648,7 +529,7 @@ const submitDuelLetter = (io, code, room, playerKey, letter) => {
 
 const submitDuelWord = (io, code, room, playerKey, word) => {
   if (!room || room.mode === MODES.ROYALE || !room.match) return;
-  dispatchDuelAction(
+  dispatchMatchAction(
     io,
     code,
     room,
@@ -708,7 +589,16 @@ const handleDisconnect = (io, code, room, socketId) => {
       return;
     }
 
-    // In-game: keep for leaderboard, just mark disconnected
+    // In-game: keep for leaderboard, mark disconnected in Match
+    if (room.match) {
+      dispatchMatchAction(
+        io,
+        code,
+        room,
+        { type: "Drop", playerKey: p.key },
+        Date.now()
+      );
+    }
     broadcastRoyaleState(io, room);
     return;
   }
@@ -812,7 +702,10 @@ const handleRoyaleRejoin = (io, socket, code, room, playerKey) => {
   if (!room || room.mode !== MODES.ROYALE) return;
 
   const player = room.players.find((p) => p.key === playerKey);
-  if (!player) return;
+  if (!player) {
+    socket.emit("rejoin_failed", "Invalid session");
+    return;
+  }
 
   player.id = socket.id;
   player.connected = true;
@@ -833,31 +726,16 @@ const handleRoyaleRejoin = (io, socket, code, room, playerKey) => {
     hostId: room.hostId,
   });
 
-  broadcastRoyaleState(io, room);
-
-  if (room.roundActive) {
-    socket.emit("round_start", {
-      letters: room.activeLetters,
-      endsAt: room.roundEndsAt,
-      round: room.currentRound,
-    });
-  } else if (room.preActive) {
-    socket.emit("pre_game", {
-      endsAt: room.preEndsAt,
-      settings: room.settings,
-    });
-  } else if (room.resultActive) {
-    const roundWinnerId = room.roundWinners?.[0] || null;
-    const winnerName = roundWinnerId
-      ? room.players.find((p) => p.id === roundWinnerId)?.name || null
-      : null;
-
-    socket.emit("round_result", {
-      winnerName,
-      word: room.lastWinningWord || null,
-      endsAt: room.resultEndsAt,
-      round: room.currentRound,
-    });
+  if (room.match) {
+    dispatchMatchAction(
+      io,
+      code,
+      room,
+      { type: "Rejoin", playerKey: player.key },
+      Date.now()
+    );
+  } else {
+    broadcastRoyaleState(io, room);
   }
 };
 
@@ -1021,7 +899,6 @@ const joinRoyale = (io, socket, username) => {
     id: socket.id,
     key: randId(18),
     name: username || `Player ${room.players.length + 1}`,
-    score: 0,
     connected: true,
     ready: false,
   };
@@ -1060,6 +937,11 @@ const joinRoyaleByCode = (io, socket, code, room, username) => {
     return;
   }
 
+  if (computePhase(room) !== PHASES.LOBBY) {
+    socket.emit("error_message", "Match already in progress");
+    return;
+  }
+
   if (room.players.length >= DEFAULT_MATCH_SETTINGS[MODES.ROYALE].maxPlayers) {
     socket.emit("error_message", "Room is full");
     return;
@@ -1070,7 +952,6 @@ const joinRoyaleByCode = (io, socket, code, room, username) => {
     id: socket.id,
     key: randId(18),
     name: username || `Player ${room.players.length + 1}`,
-    score: 0,
     connected: true,
     ready: false,
   };
@@ -1126,12 +1007,12 @@ module.exports = {
   handleRejoin,
 
   // royale
+  createRoyaleRoom,
+  setRoyalePlayerName,
   joinRoyale,
   startRoyaleGame,
-  startRoyaleRound, // optional
   submitRoyaleWord,
   handleRoyaleRejoin,
-  finishRoyaleRound,
   joinRoyaleByCode,
 
   // NEW
