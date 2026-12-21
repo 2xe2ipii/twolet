@@ -339,7 +339,10 @@ function applyRoomStateUpdate(
     }
   }
 
-  const isPreMatchLobby = data.phase === "LOBBY";
+  // Seats follow the player order, except at Match Over: there the list may have
+  // changed while the finished Match's roles and names are still on screen.
+  const seatsFollowPlayers =
+    data.phase !== undefined && data.phase !== "GAME_OVER";
 
   return {
     ...state,
@@ -382,7 +385,7 @@ function applyRoomStateUpdate(
     roomPlayers: nextPlayers,
     ...(isDuel
       ? {
-          ...(isPreMatchLobby
+          ...(seatsFollowPlayers
             ? {
                 myRole:
                   myIndex === 0 ? "p1" : myIndex === 1 ? "p2" : state.myRole,

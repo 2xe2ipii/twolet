@@ -199,6 +199,30 @@ describe("roomClient: Room Lobby, Return to Lobby, and Host updates", () => {
     );
   });
 
+  it("refreshes role and names when the next Match starts with a new opponent", () => {
+    // I was p2 against Bob, who left; Cara joined and I now hold the first seat
+    let { state } = joinDuelRoom("p2");
+    state = { ...state, names: { p1: "Bob", p2: "Alice" } };
+    const players = [
+      makePlayer(),
+      makePlayer({ id: "sock-3", key: "k3", name: "Cara" }),
+    ];
+
+    state = applyServerEvent(state, {
+      type: "room_state",
+      payload: { phase: "GAME_OVER", players },
+    }).state;
+    assert.equal(state.myRole, "p2");
+    assert.deepEqual(state.names, { p1: "Bob", p2: "Alice" });
+
+    state = applyServerEvent(state, {
+      type: "room_state",
+      payload: { phase: "PRE", players },
+    }).state;
+    assert.equal(state.myRole, "p1");
+    assert.deepEqual(state.names, { p1: "Alice", p2: "Cara" });
+  });
+
   it("updates host flags across roomPlayers on host_update", () => {
     let { state } = joinDuelRoom();
     state = applyServerEvent(state, {

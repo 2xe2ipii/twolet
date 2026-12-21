@@ -449,6 +449,18 @@ const createHostRoom = (io, socket, { mode = MODES.DUEL, name } = {}) => {
 const createRoyaleRoom = (io, socket, name) =>
   createHostRoom(io, socket, { mode: MODES.ROYALE, name });
 
+// Players who leave or drop stay listed after Match Over. When every seat is
+// listed, a newcomer takes over a disconnected player's seat, starting with
+// anyone who Forfeited since they can't Rejoin anyway.
+const releaseDisconnectedSeat = (room) => {
+  if (room.players.length < room.settings.maxPlayers) return;
+  const disconnected = room.players.filter((p) => !p.connected);
+  const released =
+    disconnected.find((p) => isPlayerForfeited(room.match, p.key)) ||
+    disconnected[0];
+  room.players = room.players.filter((p) => p !== released);
+};
+
 const joinRoomByCode = (io, socket, rawCode, username) => {
   const room = getRoom(rawCode);
   if (!room) {
@@ -489,6 +501,8 @@ const joinRoomByCode = (io, socket, rawCode, username) => {
     socket.emit("error_message", "Room is full");
     return false;
   }
+
+  releaseDisconnectedSeat(room);
 
   const player = createPlayerEntry(
     socket.id,
