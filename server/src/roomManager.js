@@ -11,6 +11,7 @@ const {
 const {
   buildMatchSettings,
   DEFAULT_MATCH_SETTINGS,
+  QUICK_MATCH_SETTINGS,
 } = require("./matchSettings");
 
 const { MATCH_MODES, MATCH_PHASES, createMatch, act } = require("./match");
@@ -420,6 +421,11 @@ const joinRoomByCode = (io, socket, rawCode, username) => {
     return false;
   }
 
+  if (room.isQuickMatch) {
+    socket.emit("error_message", "Cannot join a Quick Match session");
+    return false;
+  }
+
   // Re-ack if already in room
   const existing = getPlayerById(room, socket.id);
   if (existing) {
@@ -773,7 +779,16 @@ const updateRoomSettings = (
   requesterId,
   { mode, settings } = {}
 ) => {
-  if (!room || room.isQuickMatch) return false;
+  if (!room) return false;
+  if (room.isQuickMatch) {
+    if (requesterId) {
+      io.to(requesterId).emit(
+        "error_message",
+        "Cannot change settings in a Quick Match"
+      );
+    }
+    return false;
+  }
 
   if (!requesterId || room.hostId !== requesterId) {
     if (requesterId) {
@@ -827,7 +842,16 @@ const updateRoomSettings = (
 };
 
 const startMatch = (io, code, room, requesterId, overrides = {}) => {
-  if (!room || room.isQuickMatch) return false;
+  if (!room) return false;
+  if (room.isQuickMatch) {
+    if (requesterId) {
+      io.to(requesterId).emit(
+        "error_message",
+        "Cannot manually start a Quick Match"
+      );
+    }
+    return false;
+  }
   if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
 
   if (!requesterId || room.hostId !== requesterId) {
@@ -951,10 +975,26 @@ const resolvePlayer = (room, playerKeyOrId) => {
   );
 };
 
-const returnToLobby = (io, _code, room, playerKeyOrSocketId) => {
-  if (!room || room.isQuickMatch) return false;
-  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
+const returnToLobby = (
+  io,
+  _code,
+  room,
+  playerKeyOrSocketId,
+  requesterId = null
+) => {
+  if (!room) return false;
   const me = resolvePlayer(room, playerKeyOrSocketId);
+  if (room.isQuickMatch) {
+    const targetId = requesterId || me?.id || playerKeyOrSocketId;
+    if (targetId && io.sockets?.sockets?.has(targetId)) {
+      io.to(targetId).emit(
+        "error_message",
+        "Return to Lobby is not available in Quick Match"
+      );
+    }
+    return false;
+  }
+  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
   if (!me || !me.connected) return false;
 
   me.inLobby = true;
@@ -963,10 +1003,26 @@ const returnToLobby = (io, _code, room, playerKeyOrSocketId) => {
   return true;
 };
 
-const toggleReady = (io, _code, room, playerKeyOrSocketId) => {
-  if (!room || room.isQuickMatch) return false;
-  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
+const toggleReady = (
+  io,
+  _code,
+  room,
+  playerKeyOrSocketId,
+  requesterId = null
+) => {
+  if (!room) return false;
   const me = resolvePlayer(room, playerKeyOrSocketId);
+  if (room.isQuickMatch) {
+    const targetId = requesterId || me?.id || playerKeyOrSocketId;
+    if (targetId && io.sockets?.sockets?.has(targetId)) {
+      io.to(targetId).emit(
+        "error_message",
+        "Ready is not available in Quick Match"
+      );
+    }
+    return false;
+  }
+  if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
   if (!me || !me.connected || !me.inLobby) return false;
 
   me.ready = !me.ready;
@@ -1009,39 +1065,75 @@ const submitRoyaleWord = (io, code, room, playerKey, word) => {
   );
 };
 
-const handleRematchRequest = (io, code, room, roleOrKey) => {
-  if (!room || !isDuelMode(room.mode)) return;
-  const connected = getConnectedPlayers(room);
-  if (connected.length < room.settings.minPlayers) return;
+const handleRematchRequest = (
+  io,
+  code,
+  room,
+  roleOrKey,
+  requesterId = null
+) => {
+  if (!room) return false;
 
   const player =
     roleOrKey === "p1" || roleOrKey === "p2"
       ? getPlayerByKey(room, keyOfRole(room, roleOrKey))
       : getPlayerByKey(room, roleOrKey);
-  if (!player) return;
+
+  if (!room.isQuickMatch) {
+    const targetId = requesterId || player?.id;
+    if (targetId) {
+      io.to(targetId).emit(
+        "error_message",
+        "Rematch is only available in Quick Match"
+      );
+    }
+    return false;
+  }
+
+  if (!isDuelMode(room.mode)) return false;
+  if (!room.match || room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
+  if (room.match.players.some((p) => p.forfeited)) return false;
+
+  const connected = getConnectedPlayers(room);
+  if (connected.length < room.settings.minPlayers) return false;
+  if (!player || !player.connected) return false;
 
   player.rematchRequested = true;
   const rematch = duelRematch(room);
   io.to(code).emit("rematch_status", rematch);
 
-  if (rematch.p1 && rematch.p2) {
+  if (connected.every((p) => p.rematchRequested)) {
     clearAllTimers(room);
-    room.match = null;
     room.players.forEach((p) => {
       p.rematchRequested = false;
       p.ready = false;
-      p.inLobby = true;
+      p.inLobby = false;
     });
 
-    io.to(code).emit("rematch_started", { scores: { p1: 0, p2: 0 } });
-    io.to(code).emit("ready_status", { p1: false, p2: false });
-    broadcastRoomState(io, room);
+    const result = createMatch(
+      MATCH_MODES.DUEL,
+      QUICK_MATCH_SETTINGS,
+      connected.map((p) => ({ key: p.key, name: p.name })),
+      Date.now()
+    );
+    applyMatchResult(io, code, room, result);
   }
+  return true;
 };
 
 // Reset Room to Lobby (Host only — retained for Royale until #12 replaces with return_to_lobby)
 const resetRoomToLobby = (io, _code, room, socketId) => {
-  if (!room || room.hostId !== socketId) return;
+  if (!room) return false;
+  if (room.isQuickMatch) {
+    if (socketId) {
+      io.to(socketId).emit(
+        "error_message",
+        "Return to Lobby is not available in Quick Match"
+      );
+    }
+    return false;
+  }
+  if (room.hostId !== socketId) return false;
 
   clearAllTimers(room);
   room.match = null;
@@ -1054,6 +1146,7 @@ const resetRoomToLobby = (io, _code, room, socketId) => {
 
   transferHostIfNeeded(io, room);
   broadcastRoomState(io, room);
+  return true;
 };
 
 const resetRoyaleToLobby = resetRoomToLobby;
@@ -1371,12 +1464,15 @@ const handleMatchTimeout = (io, matchId) => {
 
 const finalizeMatch = (io, m) => {
   const room = createRoom(MODES.DUEL);
-  const p1 = createPlayerEntry(m.p1.id, "Player 1");
-  const p2 = createPlayerEntry(m.p2.id, "Player 2");
+  room.isQuickMatch = true;
+  room.settings = QUICK_MATCH_SETTINGS;
+  room.hostKey = null;
+  room.hostId = null;
+
+  const p1 = createPlayerEntry(m.p1.id, "Player 1", { inLobby: false });
+  const p2 = createPlayerEntry(m.p2.id, "Player 2", { inLobby: false });
 
   room.players.push(p1, p2);
-  room.hostKey = p1.key;
-  room.hostId = p1.id;
 
   m.p1.join(room.code);
   m.p2.join(room.code);
@@ -1386,43 +1482,32 @@ const finalizeMatch = (io, m) => {
     mode: room.mode,
     role: "p1",
     playerKey: p1.key,
-    hostKey: room.hostKey,
-    hostId: room.hostId,
-    settings: room.settings,
-    isQuickMatch: room.isQuickMatch,
+    hostKey: null,
+    hostId: null,
+    settings: QUICK_MATCH_SETTINGS,
+    isQuickMatch: true,
   });
   m.p2.emit("joined_room", {
     code: room.code,
     mode: room.mode,
     role: "p2",
     playerKey: p2.key,
-    hostKey: room.hostKey,
-    hostId: room.hostId,
-    settings: room.settings,
-    isQuickMatch: room.isQuickMatch,
+    hostKey: null,
+    hostId: null,
+    settings: QUICK_MATCH_SETTINGS,
+    isQuickMatch: true,
   });
 
-  broadcastRoomState(io, room);
-};
-
-// -------------------- Royale Join (removed in #14) --------------------
-
-const joinRoyale = (io, socket, username) => {
-  const maxPlayers = DEFAULT_MATCH_SETTINGS[MODES.ROYALE].maxPlayers;
-
-  let room = Object.values(rooms).find(
-    (r) =>
-      r.mode === MODES.ROYALE &&
-      getConnectedPlayers(r).length < maxPlayers &&
-      computePhase(r) === PHASES.LOBBY
+  const result = createMatch(
+    MATCH_MODES.DUEL,
+    QUICK_MATCH_SETTINGS,
+    [
+      { key: p1.key, name: p1.name },
+      { key: p2.key, name: p2.name },
+    ],
+    Date.now()
   );
-
-  if (!room) {
-    createHostRoom(io, socket, { mode: MODES.ROYALE, name: username });
-    return;
-  }
-
-  joinRoomByCode(io, socket, room.code, username);
+  applyMatchResult(io, room.code, room, result);
 };
 
 // -------------------- Exports --------------------
@@ -1471,7 +1556,6 @@ module.exports = {
   // Royale compatibility aliases
   createRoyaleRoom,
   setRoyalePlayerName,
-  joinRoyale,
   startRoyaleGame,
   handleRoyaleRejoin,
   joinRoyaleByCode,

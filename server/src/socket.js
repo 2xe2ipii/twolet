@@ -73,11 +73,6 @@ module.exports = (io) => {
       RoomManager.handleDeclineMatch(io, socket, matchId);
     });
 
-    // Royale random lobby join (removed in #14)
-    socket.on("join_royale", ({ username } = {}) => {
-      RoomManager.joinRoyale(io, socket, username);
-    });
-
     // Host configures mode & Match Settings
     socket.on("update_room_settings", ({ roomCode, mode, settings } = {}) => {
       const code = normalizeCode(roomCode);
@@ -201,17 +196,18 @@ module.exports = (io) => {
       if (oppId) io.to(oppId).emit("opponent_typing", { typing: false });
     });
 
-    // Rematch (Duel) / Return to Lobby (Royale, reworked in #12/#14)
+    // Rematch (Quick Match Duel Sprint only; code-based Rooms use return_to_lobby)
     socket.on("request_rematch", ({ roomCode, playerKey } = {}) => {
       const room = RoomManager.getRoom(normalizeCode(roomCode));
       if (!room) return;
 
-      if (room.mode === MODES.ROYALE) {
-        RoomManager.returnToLobby(io, room.code, room, socket.id);
-        return;
-      }
-
-      RoomManager.handleRematchRequest(io, room.code, room, playerKey);
+      RoomManager.handleRematchRequest(
+        io,
+        room.code,
+        room,
+        playerKey,
+        socket.id
+      );
     });
 
     // -------------------------

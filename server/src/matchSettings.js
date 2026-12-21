@@ -80,9 +80,12 @@ function buildMatchSettings(mode, overrides = {}) {
   return Object.freeze(next);
 }
 
+const QUICK_MATCH_SETTINGS = buildMatchSettings(MODES.DUEL);
+
 module.exports = {
   DEFAULT_MATCH_SETTINGS,
   MATCH_SETTINGS_LIMITS,
   ROUNDS_LIMITS,
+  QUICK_MATCH_SETTINGS,
   buildMatchSettings,
 };

@@ -152,13 +152,15 @@ export function GameOver({
         </div>
 
         <div className="mt-12 w-full max-w-sm space-y-3">
-          <button
-            type="button"
-            onClick={onReturnToLobby}
-            className="w-full py-5 rounded-full font-black text-xl transition shadow-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:scale-105 active:scale-95 hover:bg-slate-800 dark:hover:bg-slate-200"
-          >
-            Return to Lobby
-          </button>
+          {!state.isQuickMatch && (
+            <button
+              type="button"
+              onClick={onReturnToLobby}
+              className="w-full py-5 rounded-full font-black text-xl transition shadow-2xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:scale-105 active:scale-95 hover:bg-slate-800 dark:hover:bg-slate-200"
+            >
+              Return to Lobby
+            </button>
+          )}
           <button
             type="button"
             onClick={onLeaveRoom}
@@ -176,6 +178,10 @@ export function GameOver({
   const myScore = isP1 ? state.scores.p1 : state.scores.p2;
   const oppScore = isP1 ? state.scores.p2 : state.scores.p1;
   const oppName = isP1 ? state.names.p2 : state.names.p1;
+  const oppPlayer = state.roomPlayers.find(
+    (p) => p.key !== state.playerKey && p.id !== socket.id
+  );
+  const oppConnected = oppPlayer ? oppPlayer.connected : true;
   const meReady = isP1 ? state.rematchStatus?.p1 : state.rematchStatus?.p2;
   const oppReady = isP1 ? state.rematchStatus?.p2 : state.rematchStatus?.p1;
   const isDraw = state.matchDraw && !state.matchForfeit;
@@ -276,24 +282,29 @@ export function GameOver({
             !state.matchForfeit && (
               <>
                 <button
+                  type="button"
                   onClick={onRematch}
-                  disabled={!!meReady}
+                  disabled={Boolean(meReady) || !oppConnected}
                   className={`w-full py-5 rounded-2xl font-black text-xl transition active:scale-[0.99] shadow-xl ${
-                    meReady
+                    meReady || !oppConnected
                       ? "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default"
                       : "bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200"
                   }`}
                 >
-                  {meReady ? "REMATCH REQUESTED" : "REMATCH"}
+                  {!oppConnected
+                    ? "OPPONENT LEFT"
+                    : meReady
+                      ? "REMATCH REQUESTED"
+                      : "REMATCH"}
                 </button>
 
                 <div className="h-6 text-sm font-bold tracking-wide">
-                  {meReady && !oppReady && (
+                  {oppConnected && meReady && !oppReady && (
                     <span className="text-slate-400 dark:text-slate-500 animate-pulse">
                       Waiting for opponent...
                     </span>
                   )}
-                  {!meReady && oppReady && (
+                  {oppConnected && !meReady && oppReady && (
                     <span className="text-cyan-600 dark:text-cyan-400">
                       {oppName} wants a rematch!
                     </span>
