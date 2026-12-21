@@ -32,20 +32,30 @@ What a player earns in a single **Round**.
 **Score**:
 A player's running total of **Points** across a **Match**.
 
+**Match Settings**:
+The numbers that shape one **Match**: how long each phase lasts, how long an **Answer** must be, how many **Rounds** are played or what **Score** wins, and how **Points** are awarded. Fixed when the **Match** starts.
+_Avoid_: Rules (the letter rules aren't numbers), config
+
 ### Modes
 
 **Duel**:
-A **Match** between exactly two players, in which each picks one **End Letter** and the first to answer the **Letter Pair** wins the **Round**.
+A **Match** between exactly two players, in which each picks one **End Letter** during **Pick**. Played as either **Sprint** or **Blitz**.
 _Avoid_: 1v1, Classic
 
+**Sprint**:
+A **Duel** style where the first **Answer** ends the **Round** and earns **Points** based on word length, played to a target **Score**.
+
+**Blitz**:
+A **Duel** style where both players submit as many distinct **Answers** as they can before the **Race** clock runs out, with each word claimed by the first player to submit it, played over a fixed number of **Rounds**.
+
 **Royale**:
-A **Match** among many players over a fixed number of **Rounds**, with **Points** awarded by **Finish** order.
+A **Match** among many players over a fixed number of **Rounds**, with **Points** awarded by **Finish** order plus word length.
 
 **Finish**:
 A player answering the **Letter Pair** in a **Royale** **Round**; each player can Finish at most once per **Round**.
 
 **Host**:
-The **Royale** player who starts the **Match** and can **Return to Lobby**; passes to another player if they leave.
+The player in a **Room** who configures **Match Settings** and starts each **Match**; passes to another player if they leave.
 
 ### Phases
 
@@ -80,24 +90,25 @@ The container that players join by code and that holds them across **Matches**.
 _Avoid_: Lobby (for the container)
 
 **Lobby**:
-The phase in which a **Room** is waiting for its next **Match** to start.
+The phase in which a **Room** is waiting for its next **Match** to start, while players mark themselves ready and the **Host** configures **Match Settings**.
 
 **Quick Match**:
-Getting into a **Match** without a code: the queue for a **Duel**, or any open **Royale** **Room** in its **Lobby**.
-
-**Private Room**:
-A **Room** that players join by sharing its code.
+Getting into a **Duel** without a code via the queue, using a fixed set of **Match Settings** with no **Host** or **Lobby**.
 
 **Match Offer**:
 A pairing proposed by the queue to two players, which each must accept or decline before a **Room** is created.
 _Avoid_: Match (for the pairing), pending match
 
 **Rematch**:
-A new **Duel** in the same **Room**, started once both players request it.
+A new **Duel** after a **Quick Match**, started once both players request it, with no **Lobby** in between.
 
 **Return to Lobby**:
-The **Host** sending a **Royale** **Room** back to the **Lobby** after **Match Over**.
-_Avoid_: Rematch (for Royale)
+A player leaving **Match Over** to go back to their **Room**'s **Lobby** to wait for the next **Match**.
+_Avoid_: Rematch (for a Room)
 
 **Rejoin**:
-A disconnected player returning to their own place in a **Match** in progress.
+A disconnected player returning to their own place in a **Match** in progress. Their place is held for a short grace period; in a **Duel** the **Match** pauses while it is held.
+
+**Forfeit**:
+Giving up a **Match** by leaving it on purpose, or by failing to **Rejoin** in time. In a **Duel** the other player wins at once; in a **Royale** the player stops playing but keeps their **Score** on the leaderboard, and the **Match** ends if only one player is left.
+_Avoid_: Quit, abandon
