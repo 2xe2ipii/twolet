@@ -63,8 +63,10 @@ export function RoundResult({ state }: { state: GameState }) {
 
   // Countdown Logic
   const timeLeft = state.resultEndsAt ? Math.max(0, state.resultEndsAt - now) : 0;
-  const progressPercent = Math.min(100, (timeLeft / 7000) * 100);
+  const roundResultMs = state.matchSettings?.roundResultMs;
+  const progressPercent = roundResultMs ? Math.min(100, (timeLeft / roundResultMs) * 100) : 0;
   const secondsLeft = Math.ceil(timeLeft / 1000);
+  const pointsTable = state.matchSettings?.pointsTable;
 
   return (
     <div className="fixed inset-0 z-[100] bg-slate-50/95 dark:bg-slate-950/95 backdrop-blur-xl flex flex-col items-center justify-center p-4 transition-colors">
@@ -81,9 +83,9 @@ export function RoundResult({ state }: { state: GameState }) {
              const pts = p.roundPoints || 0;
              
              let ptsColor = 'text-emerald-600 dark:text-emerald-400';
-             if (pts === 10) ptsColor = 'text-amber-500 dark:text-yellow-400';
-             else if (pts === 8) ptsColor = 'text-slate-400 dark:text-slate-300';
-             else if (pts === 6) ptsColor = 'text-amber-700 dark:text-amber-600';
+             if (pointsTable && pts === pointsTable[0]) ptsColor = 'text-amber-500 dark:text-yellow-400';
+             else if (pointsTable && pts === pointsTable[1]) ptsColor = 'text-slate-400 dark:text-slate-300';
+             else if (pointsTable && pts === pointsTable[2]) ptsColor = 'text-amber-700 dark:text-amber-600';
 
              return (
                <div 

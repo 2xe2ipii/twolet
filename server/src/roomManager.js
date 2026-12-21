@@ -2,18 +2,13 @@
 // Classic (1v1) + Royale combined
 
 const {
-  TIMERS,
-  WINNING_SCORE,
   PHASES,
-
   MODES,
-  MIN_LENGTH_1V1,
-  MIN_LENGTH_ROYALE,
-  ROYALE_ROUNDS,
-  ROYALE_SCORES,
-  ROYALE_DEFAULT_SCORE,
-  ROYALE_MAX_PLAYERS,
+  REJOIN_GRACE_MS,
+  MATCH_OFFER_WINDOW_MS,
 } = require("./constants");
+
+const { buildMatchSettings, DEFAULT_MATCH_SETTINGS } = require("./matchSettings");
 
 const { randomLetter, randId, generateRoomCode, validateMove } = require("./utils");
 
@@ -121,8 +116,8 @@ const broadcastRoyaleState = (io, room) => {
     phase: computePhase(room),
     players: playerList,
     round: room.currentRound,
-    // FIX: Use the room's configured rounds, fallback to constant only if undefined
-    totalRounds: room.totalRounds || ROYALE_ROUNDS, 
+    totalRounds: room.settings ? room.settings.rounds : DEFAULT_MATCH_SETTINGS[MODES.ROYALE].rounds,
+    settings: room.settings,
     letters: room.activeLetters,
     roundEndsAt: room.roundEndsAt,
     resultEndsAt: room.resultEndsAt,
@@ -166,6 +161,7 @@ const resetRoyaleToLobby = (io, code, room, socketId) => {
   clearAllTimers(room);
 
   room.matchOver = false;
+  room.settings = null;
   room.currentRound = 0;
   room.roundActive = false;
   room.resultActive = false;
@@ -207,7 +203,7 @@ const resetToPicking = (io, code, room) => {
   room.pickingActive = true;
   room.p1Letter = null;
   room.p2Letter = null;
-  room.pickEndsAt = Date.now() + TIMERS.PICK_MS;
+  room.pickEndsAt = Date.now() + room.settings.pickMs;
 
   io.to(code).emit("pick_start", { endsAt: room.pickEndsAt });
 
@@ -220,7 +216,7 @@ const resetToPicking = (io, code, room) => {
     if (!still.p2Letter) still.p2Letter = randomLetter();
 
     startRound(io, code, still);
-  }, TIMERS.PICK_MS);
+  }, room.settings.pickMs);
 };
 
 const startRoundResult = (io, code, room, lastWinner, lastWord) => {
@@ -235,7 +231,7 @@ const startRoundResult = (io, code, room, lastWinner, lastWord) => {
   room.pickingActive = false;
 
   room.resultActive = true;
-  room.resultEndsAt = Date.now() + TIMERS.RESULT_MS;
+  room.resultEndsAt = Date.now() + room.settings.roundResultMs;
 
   io.to(code).emit("round_result", {
     winnerRole: lastWinner, // 'p1', 'p2', or null
@@ -246,7 +242,7 @@ const startRoundResult = (io, code, room, lastWinner, lastWord) => {
 
   room.resultTimeoutId = setTimeout(() => {
     resetToPicking(io, code, rooms[code]);
-  }, TIMERS.RESULT_MS);
+  }, room.settings.roundResultMs);
 };
 
 const startRound = (io, code, room) => {
@@ -266,7 +262,7 @@ const startRound = (io, code, room) => {
   if (!room.p1Letter) room.p1Letter = randomLetter();
   if (!room.p2Letter) room.p2Letter = randomLetter();
 
-  room.roundEndsAt = Date.now() + TIMERS.ROUND_MS;
+  room.roundEndsAt = Date.now() + room.settings.raceMs;
 
   io.to(code).emit("round_start", {
     letters: [room.p1Letter, room.p2Letter],
@@ -279,7 +275,7 @@ const startRound = (io, code, room) => {
 
     // Timeout - No winner
     startRoundResult(io, code, still, null, null);
-  }, TIMERS.ROUND_MS);
+  }, room.settings.raceMs);
 };
 
 const startPreGame = (io, code, room) => {
@@ -291,9 +287,9 @@ const startPreGame = (io, code, room) => {
   room.resultActive = false;
 
   room.preActive = true;
-  room.preEndsAt = Date.now() + TIMERS.PRE_MS;
+  room.preEndsAt = Date.now() + room.settings.countdownMs;
 
-  io.to(code).emit("pre_game", { endsAt: room.preEndsAt });
+  io.to(code).emit("pre_game", { endsAt: room.preEndsAt, settings: room.settings });
 
   room.preTimeoutId = setTimeout(() => {
     const still = rooms[code];
@@ -306,7 +302,7 @@ const startPreGame = (io, code, room) => {
     } else {
       resetToPicking(io, code, still);
     }
-  }, TIMERS.PRE_MS);
+  }, room.settings.countdownMs);
 };
 
 // -------------------- Royale Flow --------------------
@@ -318,11 +314,12 @@ const startRoyaleGame = (io, code, room, requesterId = null, config = {}) => {
   // Optional host-only gate
   if (requesterId && room.hostId && requesterId !== room.hostId) return;
 
-  const connectedPlayers = room.players.filter((p) => p.connected);
-  if (connectedPlayers.length < 2) return;
+  const settings = buildMatchSettings(MODES.ROYALE, { rounds: config?.totalRounds });
 
-  // CONFIGURATION: Set rounds from host, or default to 20
-  room.totalRounds = config.totalRounds || ROYALE_ROUNDS;
+  const connectedPlayers = room.players.filter((p) => p.connected);
+  if (connectedPlayers.length < settings.minPlayers) return;
+
+  room.settings = settings;
 
   room.matchOver = false;
   room.currentRound = 1;
@@ -362,7 +359,7 @@ const startRoyaleRound = (io, code, room) => {
     p.roundPoints = 0;
   });
 
-  room.roundEndsAt = Date.now() + TIMERS.ROUND_MS;
+  room.roundEndsAt = Date.now() + room.settings.raceMs;
 
   io.to(code).emit("round_start", {
     letters: room.activeLetters,
@@ -376,7 +373,7 @@ const startRoyaleRound = (io, code, room) => {
     const still = rooms[code];
     if (!still || still.matchOver || !still.roundActive) return;
     finishRoyaleRound(io, code, still);
-  }, TIMERS.ROUND_MS);
+  }, room.settings.raceMs);
 };
 
 const submitRoyaleWord = (io, code, room, playerKey, word) => {
@@ -393,7 +390,7 @@ const submitRoyaleWord = (io, code, room, playerKey, word) => {
     word,
     room.activeLetters[0],
     room.activeLetters[1],
-    MIN_LENGTH_ROYALE
+    room.settings.minAnswerLength
   );
 
   if (!isValid) {
@@ -406,7 +403,10 @@ const submitRoyaleWord = (io, code, room, playerKey, word) => {
   player.finishedRound = true;
 
   const rankIndex = room.roundWinners.length - 1;
-  const points = rankIndex < ROYALE_SCORES.length ? ROYALE_SCORES[rankIndex] : ROYALE_DEFAULT_SCORE;
+  const points =
+    rankIndex < room.settings.pointsTable.length
+      ? room.settings.pointsTable[rankIndex]
+      : room.settings.pointsAfterTable;
 
   player.score += points;
   player.roundPoints = points;
@@ -436,8 +436,7 @@ const finishRoyaleRound = (io, code, room) => {
 
   clearAllTimers(room);
 
-  // Use dynamic round count
-  const maxRounds = room.totalRounds || ROYALE_ROUNDS;
+  const maxRounds = room.settings.rounds;
   const isLastRound = room.currentRound >= maxRounds;
 
   // --- FIX: IMMEDIATE GAME OVER IF LAST ROUND ---
@@ -459,7 +458,7 @@ const finishRoyaleRound = (io, code, room) => {
   room.roundActive = false;
   room.resultActive = true;
 
-  const resultMs = Number.isFinite(TIMERS.RESULT_MS_ROYALE) ? TIMERS.RESULT_MS_ROYALE : TIMERS.RESULT_MS;
+  const resultMs = room.settings.roundResultMs;
   room.resultEndsAt = Date.now() + resultMs;
 
   const roundWinnerId = room.roundWinners.length > 0 ? room.roundWinners[0] : null;
@@ -492,6 +491,7 @@ const createRoom = (mode = MODES?.CLASSIC ?? "classic") => {
   const base = {
     code,
     mode,
+    settings: null,
 
     // State
     preActive: false,
@@ -568,7 +568,10 @@ const setPlayerReady = (io, code, room, role) => {
 
   io.to(code).emit("ready_status", { p1: room.p1Ready, p2: room.p2Ready });
 
-  if (room.p1Ready && room.p2Ready) startPreGame(io, code, room);
+  if (room.p1Ready && room.p2Ready) {
+    room.settings = buildMatchSettings(MODES.DUEL);
+    startPreGame(io, code, room);
+  }
 };
 
 const applyScore = (io, code, room, role, word) => {
@@ -581,7 +584,8 @@ const applyScore = (io, code, room, role, word) => {
   if (role === "p1") room.p1Score += 1;
   else room.p2Score += 1;
 
-  const matchOver = room.p1Score >= WINNING_SCORE || room.p2Score >= WINNING_SCORE;
+  const matchOver =
+    room.p1Score >= room.settings.scoreToWin || room.p2Score >= room.settings.scoreToWin;
 
   if (matchOver) {
     room.matchOver = true;
@@ -608,6 +612,7 @@ const handleRematchRequest = (io, code, room, role) => {
     room.p1Score = 0;
     room.p2Score = 0;
     room.matchOver = false;
+    room.settings = null;
     room.rematch = { p1: false, p2: false };
     room.p1Ready = false;
     room.p2Ready = false;
@@ -688,7 +693,7 @@ const handleDisconnect = (io, code, room, socketId) => {
       clearAllTimers(still);
       delete rooms[code];
     }
-  }, TIMERS.RECONNECT_GRACE_MS);
+  }, REJOIN_GRACE_MS);
 
   if (role === "p1") room.p1DisconnectTimeoutId = timerId;
   else room.p2DisconnectTimeoutId = timerId;
@@ -713,6 +718,7 @@ const handleRejoin = (io, socket, code, room, role) => {
     code,
     role,
     phase: computePhase(room),
+    settings: room.settings,
     names: { p1: room.p1Name, p2: room.p2Name },
     scores: { p1: room.p1Score, p2: room.p2Score },
     matchOver: room.matchOver,
@@ -726,7 +732,7 @@ const handleRejoin = (io, socket, code, room, role) => {
   });
 
   if (room.p1 && room.p2 && !room.matchOver) {
-    if (room.preActive) io.to(code).emit("pre_game", { endsAt: room.preEndsAt });
+    if (room.preActive) io.to(code).emit("pre_game", { endsAt: room.preEndsAt, settings: room.settings });
     else if (room.pickingActive) io.to(code).emit("pick_start", { endsAt: room.pickEndsAt });
     else if (room.roundActive) {
       io.to(code).emit("round_start", {
@@ -769,7 +775,7 @@ const handleRoyaleRejoin = (io, socket, code, room, playerKey) => {
       round: room.currentRound,
     });
   } else if (room.preActive) {
-    socket.emit("pre_game", { endsAt: room.preEndsAt });
+    socket.emit("pre_game", { endsAt: room.preEndsAt, settings: room.settings });
   } else if (room.resultActive) {
     const roundWinnerId = room.roundWinners?.[0] || null;
     const winnerName = roundWinnerId
@@ -804,7 +810,7 @@ const leaveQueue = (socketId) => {
 
 const createPendingMatch = (io, s1, s2) => {
   const matchId = "m_" + randId(10);
-  const expiresAt = Date.now() + 10_000;
+  const expiresAt = Date.now() + MATCH_OFFER_WINDOW_MS;
 
   pendingMatches[matchId] = {
     id: matchId,
@@ -812,11 +818,11 @@ const createPendingMatch = (io, s1, s2) => {
     p2: s2,
     p1Accepted: false,
     p2Accepted: false,
-    timer: setTimeout(() => handleMatchTimeout(io, matchId), 10_000),
+    timer: setTimeout(() => handleMatchTimeout(io, matchId), MATCH_OFFER_WINDOW_MS),
   };
 
-  s1.emit("match_found", { matchId, expiresAt });
-  s2.emit("match_found", { matchId, expiresAt });
+  s1.emit("match_found", { matchId, expiresAt, windowMs: MATCH_OFFER_WINDOW_MS });
+  s2.emit("match_found", { matchId, expiresAt, windowMs: MATCH_OFFER_WINDOW_MS });
 };
 
 const handleAcceptMatch = (io, socket, matchId) => {
@@ -881,11 +887,13 @@ const finalizeMatch = (io, m) => {
 // -------------------- Royale Join --------------------
 
 const joinRoyale = (io, socket, username) => {
+  const maxPlayers = DEFAULT_MATCH_SETTINGS[MODES.ROYALE].maxPlayers;
+
   // Find open royale lobby
   let room = Object.values(rooms).find(
     (r) =>
       r.mode === MODES.ROYALE &&
-      r.players.length < ROYALE_MAX_PLAYERS &&
+      r.players.length < maxPlayers &&
       computePhase(r) === PHASES.LOBBY
   );
 
@@ -951,7 +959,7 @@ const joinRoyaleByCode = (io, socket, code, room, username) => {
      return;
   }
 
-  if (room.players.length >= ROYALE_MAX_PLAYERS) {
+  if (room.players.length >= DEFAULT_MATCH_SETTINGS[MODES.ROYALE].maxPlayers) {
      socket.emit("error_message", "Room is full");
      return;
   }

@@ -39,6 +39,7 @@ export function useGameSocket(
     matchWord: '',
     rematchStatus: null,
     pendingMatch: null,
+    matchSettings: null,
 
     // Royale State Defaults
     mode: '1v1',
@@ -85,6 +86,7 @@ export function useGameSocket(
       roundResult: null,
       rematchStatus: null,
       pendingMatch: null,
+      matchSettings: null,
 
       // Royale Reset
       mode: '1v1',
@@ -217,9 +219,9 @@ export function useGameSocket(
     socket.on('names_update', (names: Names) => updateState({ names }));
     socket.on('ready_status', (rs: ReadyStatus) => updateState({ readyStatus: rs }));
 
-    socket.on('match_found', ({ matchId, expiresAt }: PendingMatch) => {
+    socket.on('match_found', ({ matchId, expiresAt, windowMs }: PendingMatch) => {
       playSfx('point');
-      updateState({ pendingMatch: { matchId, expiresAt } });
+      updateState({ pendingMatch: { matchId, expiresAt, windowMs } });
     });
 
     socket.on('match_cancelled', ({ reason }: { reason: string }) => {
@@ -230,6 +232,7 @@ export function useGameSocket(
     socket.on('sync_state', (s: any) => {
       updateState({
         phase: s.phase,
+        matchSettings: s.settings ?? stateRef.current.matchSettings,
         names: s.names,
         scores: s.scores,
         matchWord: s.winningWord,
@@ -243,9 +246,11 @@ export function useGameSocket(
       });
     });
 
-    socket.on('pre_game', ({ endsAt }: any) => {
+    socket.on('pre_game', ({ endsAt, settings }: any) => {
       updateState({
         phase: 'PRE',
+        matchSettings: settings ?? stateRef.current.matchSettings,
+        ...(typeof settings?.rounds === 'number' ? { totalRounds: settings.rounds } : {}),
         preEndsAt: endsAt,
         pickEndsAt: null,
         roundEndsAt: null,
@@ -378,6 +383,7 @@ export function useGameSocket(
     socket.on('rematch_started', ({ scores }: { scores: Scores }) => {
       updateState({
         phase: 'LOBBY',
+        matchSettings: null,
         scores,
         rematchStatus: null,
         matchWord: '',
@@ -398,12 +404,24 @@ export function useGameSocket(
 
     // Royale Updates
     socket.on('royale_state_update', (data: any) => {
+      const nextPhase = data.phase ?? stateRef.current.phase;
       updateState({
         mode: 'ROYALE',
-        phase: data.phase ?? stateRef.current.phase,
+        phase: nextPhase,
+        matchSettings:
+          data.settings !== undefined
+            ? data.settings
+            : nextPhase === 'LOBBY'
+              ? null
+              : stateRef.current.matchSettings,
         royalePlayers: data.players ?? stateRef.current.royalePlayers,
         currentRound: typeof data.round === 'number' ? data.round : stateRef.current.currentRound,
-        totalRounds: typeof data.totalRounds === 'number' ? data.totalRounds : stateRef.current.totalRounds,
+        totalRounds:
+          typeof data.totalRounds === 'number'
+            ? data.totalRounds
+            : typeof data.settings?.rounds === 'number'
+              ? data.settings.rounds
+              : stateRef.current.totalRounds,
         activeLetters: data.letters || [],
         roundEndsAt: data.roundEndsAt || stateRef.current.roundEndsAt,
         resultEndsAt: data.resultEndsAt ?? stateRef.current.resultEndsAt,

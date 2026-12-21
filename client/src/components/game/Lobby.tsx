@@ -43,7 +43,7 @@ export function Lobby({
   const [roundsConfig, setRoundsConfig] = useState(10);
   const [isQueuing, setIsQueuing] = useState(false);
   const [queueTime, setQueueTime] = useState(0);
-  const [matchTimeLeft, setMatchTimeLeft] = useState(10);
+  const [matchRemainingMs, setMatchRemainingMs] = useState(0);
   const [hasAccepted, setHasAccepted] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
   const [onlineCount, setOnlineCount] = useState(0);
@@ -85,10 +85,14 @@ export function Lobby({
   useEffect(() => {
     if (!state.pendingMatch) return;
     const end = state.pendingMatch.expiresAt;
+    const update = () => {
+      const left = Math.max(0, end - Date.now());
+      setMatchRemainingMs(left);
+      return left;
+    };
+    update();
     const i = setInterval(() => {
-      const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-      setMatchTimeLeft(left);
-      if (left <= 0) clearInterval(i);
+      if (update() <= 0) clearInterval(i);
     }, 100);
     return () => clearInterval(i);
   }, [state.pendingMatch]);
@@ -108,6 +112,12 @@ export function Lobby({
 
   // --- MATCH FOUND OVERLAY (High Contrast) ---
   if (state.pendingMatch) {
+    const matchTimeLeft = Math.ceil(matchRemainingMs / 1000);
+    const matchProgress =
+      state.pendingMatch.windowMs > 0
+        ? Math.max(0, Math.min(1, matchRemainingMs / state.pendingMatch.windowMs))
+        : 0;
+
     return (
       <div className="fixed inset-0 z-50 bg-slate-100/90 dark:bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4 transition-colors">
         <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl p-8 text-center space-y-8 shadow-2xl animate-in zoom-in-95">
@@ -126,7 +136,7 @@ export function Lobby({
                 strokeWidth="8"
                 fill="none"
                 strokeDasharray="377"
-                strokeDashoffset={377 * (1 - matchTimeLeft / 10)}
+                strokeDashoffset={377 * (1 - matchProgress)}
                 className="transition-[stroke-dashoffset] duration-200 linear"
               />
             </svg>

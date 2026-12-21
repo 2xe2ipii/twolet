@@ -1,23 +1,6 @@
 module.exports = {
-  WINNING_SCORE: 10,
-  MIN_LENGTH_1V1: 5,
-  MIN_LENGTH_ROYALE: 4,
-  
-  ROYALE_ROUNDS: 20,
-  ROYALE_MAX_PLAYERS: 10,
-  ROYALE_MIN_PLAYERS: 2,
-
-  ROYALE_SCORES: [10, 8, 6, 4, 2], 
-  ROYALE_DEFAULT_SCORE: 1, 
-
-  TIMERS: {
-    PRE_MS: 3000,
-    PICK_MS: 5000,
-    ROUND_MS: 20000,
-    RESULT_MS: 3000,         // Classic 1v1
-    RESULT_MS_ROYALE: 7000,  // FIX: Longer result time for Royale
-    RECONNECT_GRACE_MS: 8000, 
-  },
+  REJOIN_GRACE_MS: 15_000,
+  MATCH_OFFER_WINDOW_MS: 10_000,
 
   PHASES: {
     LOBBY: 'LOBBY',
@@ -29,7 +12,8 @@ module.exports = {
   },
 
   MODES: {
+    DUEL: '1v1',
     CLASSIC: '1v1',
-    ROYALE: 'ROYALE'
-  }
+    ROYALE: 'ROYALE',
+  },
 };

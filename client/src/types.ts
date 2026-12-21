@@ -37,9 +37,24 @@ export interface RematchStatus {
   p2: boolean;
 }
 
+export interface MatchSettings {
+  scoreToWin: number | null;
+  minAnswerLength: number;
+  rounds: number | null;
+  minPlayers: number;
+  maxPlayers: number;
+  pointsTable: number[] | null;
+  pointsAfterTable: number | null;
+  countdownMs: number;
+  pickMs: number | null;
+  raceMs: number;
+  roundResultMs: number;
+}
+
 export interface PendingMatch {
   matchId: string;
   expiresAt: number;
+  windowMs: number;
 }
 
 export interface LogEntry {
@@ -77,6 +92,7 @@ export interface GameState {
   totalRounds: number;
 
   // Shared / Game Logic
+  matchSettings: MatchSettings | null;
   preEndsAt: number | null;
   pickEndsAt: number | null;
   roundEndsAt: number | null;

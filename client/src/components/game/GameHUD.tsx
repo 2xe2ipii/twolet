@@ -11,7 +11,7 @@ export function GameHUD({ state, onSoundOpen, sfxMuted, musicMuted }: { state: G
     
     const myRank = myIndex !== -1 ? myIndex + 1 : '-';
     const totalPlayers = state.royalePlayers.length;
-    const maxRounds = state.totalRounds || 20; 
+    const maxRounds = state.matchSettings?.rounds ?? state.totalRounds;
 
     // FIX: Added items-center
     return (

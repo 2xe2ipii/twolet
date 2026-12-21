@@ -1,10 +1,10 @@
 // socket.js (combined)
 // Keeps ALL 1v1 events/behavior from "Before" and adds Royale events/behavior from "After".
 // Assumes RoomManager is the combined one you asked for earlier (supports MODES.CLASSIC + MODES.ROYALE).
-// Also assumes constants exports: MIN_LENGTH_1V1, MIN_LENGTH_ROYALE, MODES (and legacy MIN_LENGTH may exist).
 
 const { normalizeCode, validateMove, randId } = require("./utils");
-const { MIN_LENGTH_1V1, MIN_LENGTH_ROYALE, MODES } = require("./constants");
+const { MODES } = require("./constants");
+const { DEFAULT_MATCH_SETTINGS } = require("./matchSettings");
 const RoomManager = require("./roomManager");
 
 module.exports = (io) => {
@@ -71,7 +71,8 @@ module.exports = (io) => {
             ready: p.ready,
           })),
           round: room.currentRound || 0,
-          totalRounds: undefined, // client can rely on constants if needed
+          totalRounds: DEFAULT_MATCH_SETTINGS[MODES.ROYALE].rounds,
+          settings: room.settings,
           letters: room.activeLetters || [],
           roundEndsAt: room.roundEndsAt || null,
           resultEndsAt: room.resultEndsAt || null,
@@ -195,8 +196,11 @@ module.exports = (io) => {
 
       if (room.hostId !== socket.id) return;
 
+      const minPlayers = DEFAULT_MATCH_SETTINGS[MODES.ROYALE].minPlayers;
       const connectedCount = room.players.filter((p) => p.connected).length;
-      if (connectedCount < 2) return socket.emit("error_message", "Need at least 2 players!");
+      if (connectedCount < minPlayers) {
+        return socket.emit("error_message", `Need at least ${minPlayers} players!`);
+      }
 
       // Pass the config (e.g. { totalRounds: 10 })
       RoomManager.startRoyaleGame(io, room.code, room, socket.id, config);
@@ -243,7 +247,10 @@ module.exports = (io) => {
             ready: pl.ready,
           })),
           round: room.currentRound,
-          totalRounds: undefined,
+          totalRounds: room.settings
+            ? room.settings.rounds
+            : DEFAULT_MATCH_SETTINGS[MODES.ROYALE].rounds,
+          settings: room.settings,
           letters: room.activeLetters || [],
           roundEndsAt: room.roundEndsAt || null,
           resultEndsAt: room.resultEndsAt || null,
@@ -298,7 +305,15 @@ module.exports = (io) => {
       const role = RoomManager.roleOfKey(room, playerKey);
       if (!role || !room.roundActive) return;
 
-      const { isValid, cleanWord } = validateMove(word, room.p1Letter, room.p2Letter, MIN_LENGTH_1V1);
+      const minAnswerLength = room.settings
+        ? room.settings.minAnswerLength
+        : DEFAULT_MATCH_SETTINGS[MODES.DUEL].minAnswerLength;
+      const { isValid, cleanWord } = validateMove(
+        word,
+        room.p1Letter,
+        room.p2Letter,
+        minAnswerLength
+      );
 
       if (!isValid) {
         // Floating words fix (broadcast to room including playerId)

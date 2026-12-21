@@ -4,14 +4,14 @@ import type { GameState } from '../../types';
 export function Picking({ state }: { state: GameState }) {
   const [now, setNow] = useState(Date.now());
   const target = state.phase === 'PRE' ? state.preEndsAt : state.pickEndsAt;
-  const duration = state.phase === 'PRE' ? 3000 : 5000;
+  const duration = state.phase === 'PRE' ? state.matchSettings?.countdownMs : state.matchSettings?.pickMs;
   
   useEffect(() => {
     const i = setInterval(() => setNow(Date.now()), 50);
     return () => clearInterval(i);
   }, []);
 
-  const ratio = target ? Math.max(0, Math.min(1, (target - now) / duration)) : 0;
+  const ratio = target && duration ? Math.max(0, Math.min(1, (target - now) / duration)) : 0;
 
   return (
     <div className="w-full h-full flex flex-col items-center pt-8 px-4 transition-colors">

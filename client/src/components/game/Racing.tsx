@@ -45,7 +45,8 @@ export function Racing({ state, currentInput }: { state: GameState; currentInput
     }
   }, [state.battleLog, state.myRole, state.mode]);
 
-  const ratio = state.roundEndsAt ? Math.max(0, Math.min(1, (state.roundEndsAt - now) / 20000)) : 0;
+  const raceMs = state.matchSettings?.raceMs;
+  const ratio = state.roundEndsAt && raceMs ? Math.max(0, Math.min(1, (state.roundEndsAt - now) / raceMs)) : 0;
   
   const activePlayers = state.mode === 'ROYALE' 
     ? state.royalePlayers.filter(p => p.connected) 
