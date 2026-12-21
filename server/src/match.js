@@ -1,0 +1,293 @@
+const { randomLetter: defaultRandomLetter, validateMove } = require("./utils");
+
+const MATCH_MODES = Object.freeze({
+  DUEL: "Duel",
+  ROYALE: "Royale",
+});
+
+const MATCH_PHASES = Object.freeze({
+  COUNTDOWN: "Countdown",
+  PICK: "Pick",
+  RACE: "Race",
+  ROUND_RESULT: "Round Result",
+  MATCH_OVER: "Match Over",
+});
+
+function createMatch(mode, settings, players, now) {
+  if (mode !== MATCH_MODES.DUEL && mode !== MATCH_MODES.ROYALE) {
+    throw new Error(`Unknown Match mode: ${mode}`);
+  }
+
+  const endsAt = now + settings.countdownMs;
+
+  const match = {
+    mode,
+    settings,
+    phase: MATCH_PHASES.COUNTDOWN,
+    phaseEndsAt: endsAt,
+    paused: false,
+    pausedRemainingMs: null,
+    players: players.map((p) => ({
+      key: p.key,
+      name: p.name,
+      score: 0,
+      connected: true,
+      forfeited: false,
+      graceEndsAt: null,
+      pickedLetter: null,
+      finishedRound: false,
+      roundPoints: 0,
+    })),
+    letterPair: [],
+    winner: null,
+    winningWord: null,
+  };
+
+  const effects = {
+    messages: [
+      {
+        to: "all",
+        type: "Countdown",
+        payload: { endsAt, settings },
+      },
+    ],
+    wakeAt: endsAt,
+  };
+
+  return { match, effects };
+}
+
+function noOp(match) {
+  return {
+    match,
+    effects: {
+      messages: [],
+      wakeAt: match.phaseEndsAt,
+    },
+  };
+}
+
+function enterPick(match, now) {
+  const endsAt = now + match.settings.pickMs;
+  const next = {
+    ...match,
+    phase: MATCH_PHASES.PICK,
+    phaseEndsAt: endsAt,
+    letterPair: [],
+    players: match.players.map((p) => ({ ...p, pickedLetter: null })),
+  };
+  return {
+    match: next,
+    effects: {
+      messages: [
+        {
+          to: "all",
+          type: "Pick",
+          payload: { endsAt },
+        },
+      ],
+      wakeAt: endsAt,
+    },
+  };
+}
+
+function enterRace(match, letterPair, now) {
+  const endsAt = now + match.settings.raceMs;
+  const next = {
+    ...match,
+    phase: MATCH_PHASES.RACE,
+    phaseEndsAt: endsAt,
+    letterPair,
+  };
+  return {
+    match: next,
+    effects: {
+      messages: [
+        {
+          to: "all",
+          type: "Race",
+          payload: { letterPair, endsAt },
+        },
+      ],
+      wakeAt: endsAt,
+    },
+  };
+}
+
+function handlePick(match, action, now) {
+  if (match.phase !== MATCH_PHASES.PICK) return noOp(match);
+
+  const char = String(action.letter || "")
+    .trim()
+    .toUpperCase();
+  if (!/^[A-Z]$/.test(char)) return noOp(match);
+
+  if (!match.players.some((p) => p.key === action.playerKey)) {
+    return noOp(match);
+  }
+
+  const players = match.players.map((p) =>
+    p.key === action.playerKey ? { ...p, pickedLetter: char } : p
+  );
+  const next = { ...match, players };
+
+  if (players.every((p) => p.pickedLetter !== null)) {
+    const letterPair = players.map((p) => p.pickedLetter);
+    return enterRace(next, letterPair, now);
+  }
+
+  return noOp(next);
+}
+
+function scoresByKey(players) {
+  const scores = {};
+  for (const p of players) {
+    scores[p.key] = p.score;
+  }
+  return scores;
+}
+
+function enterRoundResult(match, winnerKey, word, now) {
+  const endsAt = now + match.settings.roundResultMs;
+  const next = {
+    ...match,
+    phase: MATCH_PHASES.ROUND_RESULT,
+    phaseEndsAt: endsAt,
+    letterPair: [],
+  };
+  return {
+    match: next,
+    effects: {
+      messages: [
+        {
+          to: "all",
+          type: "RoundResult",
+          payload: {
+            winnerKey,
+            word,
+            scores: scoresByKey(next.players),
+            endsAt,
+          },
+        },
+      ],
+      wakeAt: endsAt,
+    },
+  };
+}
+
+function enterMatchOver(match, winnerKey, winningWord) {
+  const next = {
+    ...match,
+    phase: MATCH_PHASES.MATCH_OVER,
+    phaseEndsAt: null,
+    letterPair: [],
+    winner: winnerKey,
+    winningWord,
+  };
+  return {
+    match: next,
+    effects: {
+      messages: [
+        {
+          to: "all",
+          type: "MatchOver",
+          payload: {
+            winnerKey,
+            winningWord,
+            scores: scoresByKey(next.players),
+          },
+        },
+      ],
+      wakeAt: null,
+    },
+  };
+}
+
+function handleAttempt(match, action, now) {
+  if (match.phase !== MATCH_PHASES.RACE) return noOp(match);
+  if (!match.players.some((p) => p.key === action.playerKey))
+    return noOp(match);
+
+  const [letter1, letter2] = match.letterPair;
+  const { isValid, reason, cleanWord } = validateMove(
+    action.word,
+    letter1,
+    letter2,
+    match.settings.minAnswerLength
+  );
+
+  if (!isValid) {
+    return {
+      match,
+      effects: {
+        messages: [
+          {
+            to: "all",
+            type: "AttemptFailed",
+            payload: { playerKey: action.playerKey, text: action.word, reason },
+          },
+        ],
+        wakeAt: match.phaseEndsAt,
+      },
+    };
+  }
+
+  let winnerScore = 0;
+  const players = match.players.map((p) => {
+    if (p.key !== action.playerKey) return p;
+    winnerScore = p.score + 1;
+    return { ...p, score: winnerScore };
+  });
+
+  const nextMatch = { ...match, players };
+  if (winnerScore >= match.settings.scoreToWin) {
+    return enterMatchOver(nextMatch, action.playerKey, cleanWord);
+  }
+
+  return enterRoundResult(nextMatch, action.playerKey, cleanWord, now);
+}
+
+function act(match, action, now, deps = {}) {
+  if (!action) return noOp(match);
+
+  const randomLetter = deps.randomLetter || defaultRandomLetter;
+
+  if (action.type === "Pick") {
+    return handlePick(match, action, now);
+  }
+
+  if (action.type === "Attempt") {
+    return handleAttempt(match, action, now);
+  }
+
+  if (action.type === "Wake") {
+    if (match.phaseEndsAt == null || now < match.phaseEndsAt) {
+      return noOp(match);
+    }
+    if (match.phase === MATCH_PHASES.COUNTDOWN) {
+      return enterPick(match, now);
+    }
+    if (match.phase === MATCH_PHASES.PICK) {
+      const players = match.players.map((p) =>
+        p.pickedLetter !== null ? p : { ...p, pickedLetter: randomLetter() }
+      );
+      const letterPair = players.map((p) => p.pickedLetter);
+      return enterRace({ ...match, players }, letterPair, now);
+    }
+    if (match.phase === MATCH_PHASES.RACE) {
+      return enterRoundResult(match, null, null, now);
+    }
+    if (match.phase === MATCH_PHASES.ROUND_RESULT) {
+      return enterPick(match, now);
+    }
+  }
+
+  return noOp(match);
+}
+
+module.exports = {
+  MATCH_MODES,
+  MATCH_PHASES,
+  createMatch,
+  act,
+};

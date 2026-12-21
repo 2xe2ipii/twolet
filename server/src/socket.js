@@ -2,8 +2,8 @@
 // Keeps ALL 1v1 events/behavior from "Before" and adds Royale events/behavior from "After".
 // Assumes RoomManager is the combined one you asked for earlier (supports MODES.CLASSIC + MODES.ROYALE).
 
-const { normalizeCode, validateMove, randId } = require("./utils");
-const { MODES } = require("./constants");
+const { normalizeCode, randId } = require("./utils");
+const { MODES, PHASES } = require("./constants");
 const { DEFAULT_MATCH_SETTINGS } = require("./matchSettings");
 const RoomManager = require("./roomManager");
 
@@ -56,7 +56,12 @@ module.exports = (io) => {
 
         socket.join(room.code);
 
-        socket.emit("joined_room", { code: room.code, mode: MODES.ROYALE, playerKey: host.key, hostId: room.hostId });
+        socket.emit("joined_room", {
+          code: room.code,
+          mode: MODES.ROYALE,
+          playerKey: host.key,
+          hostId: room.hostId,
+        });
 
         // Let the manager broadcast full state if available, else emit minimal
         // (RoomManager from earlier provides broadcastRoyaleState, but not exported; so emit basic view here)
@@ -87,8 +92,15 @@ module.exports = (io) => {
       room.p1 = socket.id;
       socket.join(room.code);
 
-      socket.emit("room_created", { code: room.code, role: "p1", playerKey: room.p1Key });
-      io.to(room.code).emit("names_update", { p1: room.p1Name, p2: room.p2Name });
+      socket.emit("room_created", {
+        code: room.code,
+        role: "p1",
+        playerKey: room.p1Key,
+      });
+      io.to(room.code).emit("names_update", {
+        p1: room.p1Name,
+        p2: room.p2Name,
+      });
       io.to(room.code).emit("ready_status", { p1: false, p2: false });
     });
 
@@ -97,8 +109,8 @@ module.exports = (io) => {
       // Allow payload to be object { code, name } or just string code
       let rawCode = "";
       let playerName = "";
-      
-      if (typeof payload === 'object') {
+
+      if (typeof payload === "object") {
         rawCode = payload.code;
         playerName = payload.name;
       } else {
@@ -117,8 +129,10 @@ module.exports = (io) => {
       }
 
       // 2. ROUTE TO CLASSIC 1v1
-      if (room.p2 && room.p2 !== socket.id) return socket.emit("error_message", "Room is full!");
-      if (room.p1 === socket.id) return socket.emit("error_message", "Already in room!");
+      if (room.p2 && room.p2 !== socket.id)
+        return socket.emit("error_message", "Room is full!");
+      if (room.p1 === socket.id)
+        return socket.emit("error_message", "Already in room!");
 
       if (!room.p2) {
         room.p2 = socket.id;
@@ -126,17 +140,30 @@ module.exports = (io) => {
         if (playerName) room.p2Name = playerName; // Update name immediately if provided
 
         socket.join(code);
-        socket.emit("joined_room", { code, role: "p2", playerKey: room.p2Key, mode: MODES.CLASSIC });
+        socket.emit("joined_room", {
+          code,
+          role: "p2",
+          playerKey: room.p2Key,
+          mode: MODES.CLASSIC,
+        });
 
         if (room.p1) io.to(room.p1).emit("opponent_joined");
         io.to(code).emit("names_update", { p1: room.p1Name, p2: room.p2Name });
-        io.to(code).emit("ready_status", { p1: room.p1Ready, p2: room.p2Ready });
+        io.to(code).emit("ready_status", {
+          p1: room.p1Ready,
+          p2: room.p2Ready,
+        });
         return;
       }
 
       // Re-ack if already p2
       socket.join(code);
-      socket.emit("joined_room", { code, role: "p2", playerKey: room.p2Key, mode: MODES.CLASSIC });
+      socket.emit("joined_room", {
+        code,
+        role: "p2",
+        playerKey: room.p2Key,
+        mode: MODES.CLASSIC,
+      });
     });
 
     // Rejoin (Classic or Royale) by playerKey
@@ -149,7 +176,10 @@ module.exports = (io) => {
       if (room.mode === MODES.ROYALE) {
         // Requires RoomManager.handleRoyaleRejoin in the combined manager
         if (typeof RoomManager.handleRoyaleRejoin !== "function") {
-          return socket.emit("rejoin_failed", "Royale rejoin not supported by server");
+          return socket.emit(
+            "rejoin_failed",
+            "Royale rejoin not supported by server"
+          );
         }
         socket.join(code);
         RoomManager.handleRoyaleRejoin(io, socket, code, room, playerKey);
@@ -199,7 +229,10 @@ module.exports = (io) => {
       const minPlayers = DEFAULT_MATCH_SETTINGS[MODES.ROYALE].minPlayers;
       const connectedCount = room.players.filter((p) => p.connected).length;
       if (connectedCount < minPlayers) {
-        return socket.emit("error_message", `Need at least ${minPlayers} players!`);
+        return socket.emit(
+          "error_message",
+          `Need at least ${minPlayers} players!`
+        );
       }
 
       // Pass the config (e.g. { totalRounds: 10 })
@@ -226,7 +259,9 @@ module.exports = (io) => {
       const room = RoomManager.getRoom(code);
       if (!room) return;
 
-      const clean = String(name || "").trim().slice(0, 16);
+      const clean = String(name || "")
+        .trim()
+        .slice(0, 16);
       if (!clean.length) return;
 
       if (room.mode === MODES.ROYALE) {
@@ -265,30 +300,22 @@ module.exports = (io) => {
       if (role === "p1") room.p1Name = clean;
       else room.p2Name = clean;
 
-      io.to(room.code).emit("names_update", { p1: room.p1Name, p2: room.p2Name });
+      io.to(room.code).emit("names_update", {
+        p1: room.p1Name,
+        p2: room.p2Name,
+      });
     });
 
-    // Letter picking (Classic only)
+    // Letter picking (Duel only)
     socket.on("submit_letter", ({ roomCode, playerKey, letter } = {}) => {
       const code = normalizeCode(roomCode);
       const room = RoomManager.getRoom(code);
       if (!room || room.mode === MODES.ROYALE) return;
 
-      const role = RoomManager.roleOfKey(room, playerKey);
-      if (!role || !room.pickingActive) return;
-
-      const char = String(letter || "").trim().toUpperCase();
-      if (!/^[A-Z]$/.test(char)) return;
-
-      if (role === "p1") room.p1Letter = char;
-      else room.p2Letter = char;
-
-      if (room.p1Letter && room.p2Letter) {
-        RoomManager.startRound(io, code, room);
-      }
+      RoomManager.submitDuelLetter(io, code, room, playerKey, letter);
     });
 
-    // Submit word (Classic + Royale)
+    // Submit word (Duel + Royale)
     socket.on("submit_word", ({ roomCode, playerKey, word } = {}) => {
       const code = normalizeCode(roomCode);
       const room = RoomManager.getRoom(code);
@@ -301,45 +328,26 @@ module.exports = (io) => {
         return;
       }
 
-      // Classic path
-      const role = RoomManager.roleOfKey(room, playerKey);
-      if (!role || !room.roundActive) return;
-
-      const minAnswerLength = room.settings
-        ? room.settings.minAnswerLength
-        : DEFAULT_MATCH_SETTINGS[MODES.DUEL].minAnswerLength;
-      const { isValid, cleanWord } = validateMove(
-        word,
-        room.p1Letter,
-        room.p2Letter,
-        minAnswerLength
-      );
-
-      if (!isValid) {
-        // Floating words fix (broadcast to room including playerId)
-        io.to(code).emit("attempt_failed", { text: word, playerId: socket.id });
-        return;
-      }
-
-      RoomManager.applyScore(io, code, room, role, cleanWord);
+      // Duel path
+      RoomManager.submitDuelWord(io, code, room, playerKey, word);
     });
 
     socket.on("leave_room", ({ roomCode } = {}) => {
-        const code = normalizeCode(roomCode);
-        const room = RoomManager.getRoom(code);
-        if (room) {
-            RoomManager.handleLeaveRoom(io, code, room, socket.id);
-        }
-        socket.leave(code);
+      const code = normalizeCode(roomCode);
+      const room = RoomManager.getRoom(code);
+      if (room) {
+        RoomManager.handleLeaveRoom(io, code, room, socket.id);
+      }
+      socket.leave(code);
     });
 
-    // Typing indicator (Classic only)
+    // Typing indicator (Duel only)
     socket.on("typing", ({ roomCode, playerKey } = {}) => {
       const room = RoomManager.getRoom(normalizeCode(roomCode));
       if (!room || room.mode === MODES.ROYALE) return;
 
       const role = RoomManager.roleOfKey(room, playerKey);
-      if (!role || !room.roundActive) return;
+      if (!role || RoomManager.computePhase(room) !== PHASES.RACING) return;
 
       const oppId = RoomManager.opponentSocketId(room, role);
       if (oppId) io.to(oppId).emit("opponent_typing", { typing: true });
