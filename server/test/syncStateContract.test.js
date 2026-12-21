@@ -5,14 +5,12 @@ const RoomManager = require("../src/roomManager");
 const { createFakeIo } = require("./helpers/fakeIo");
 
 function startDuelRoom(io, s1, s2) {
-  const room = RoomManager.createRoom(MODES.DUEL);
-  room.p1 = s1.id;
-  room.p2 = s2.id;
-  room.p2Key = "p2_contract";
-  s1.join(room.code);
-  s2.join(room.code);
-  RoomManager.setPlayerReady(io, room.code, room, "p1");
-  RoomManager.setPlayerReady(io, room.code, room, "p2");
+  const room = RoomManager.createHostRoom(io, s1, {
+    mode: MODES.DUEL,
+    name: "Player 1",
+  });
+  RoomManager.joinRoomByCode(io, s2, room.code, "Player 2");
+  RoomManager.startMatch(io, room.code, room, s1.id);
   return room;
 }
 
@@ -46,6 +44,9 @@ describe("Duel sync_state per-phase contract", () => {
     const room = startDuelRoom(io, s1, s2);
     const { countdownMs } = room.match.settings;
 
+    const p1Key = room.players[0].key;
+    const p2Key = room.players[1].key;
+
     // 1. Countdown (PRE)
     assert.equal(RoomManager.computePhase(room), PHASES.PRE);
     let res = disconnectAndRejoinP1(
@@ -58,6 +59,11 @@ describe("Duel sync_state per-phase contract", () => {
     );
     s1 = res.socket;
     assert.equal(res.payload.phase, PHASES.PRE);
+    assert.equal(res.payload.mode, MODES.DUEL);
+    assert.equal(res.payload.isQuickMatch, false);
+    assert.equal(res.payload.hostKey, room.hostKey);
+    assert.equal(res.payload.hostId, room.hostId);
+    assert.ok(Array.isArray(res.payload.roomPlayers));
     assert.ok(res.payload.settings, "settings required in PRE");
     assert.equal(
       typeof res.payload.preEndsAt,
@@ -70,7 +76,7 @@ describe("Duel sync_state per-phase contract", () => {
     // 2. Pick (PICKING)
     t.mock.timers.tick(countdownMs);
     assert.equal(RoomManager.computePhase(room), PHASES.PICKING);
-    RoomManager.submitDuelLetter(io, room.code, room, room.p1Key, "S");
+    RoomManager.submitDuelLetter(io, room.code, room, p1Key, "S");
     res = disconnectAndRejoinP1(
       io,
       makeSocket,
@@ -94,7 +100,7 @@ describe("Duel sync_state per-phase contract", () => {
     assert.equal(res.payload.roundResult, null);
 
     // 3. Race (RACING)
-    RoomManager.submitDuelLetter(io, room.code, room, room.p2Key, "E");
+    RoomManager.submitDuelLetter(io, room.code, room, p2Key, "E");
     assert.equal(RoomManager.computePhase(room), PHASES.RACING);
     res = disconnectAndRejoinP1(
       io,
@@ -119,7 +125,7 @@ describe("Duel sync_state per-phase contract", () => {
     assert.equal(res.payload.roundResult, null);
 
     // 4. Round Result (ROUND_RESULT)
-    RoomManager.submitDuelWord(io, room.code, room, room.p1Key, "STONE");
+    RoomManager.submitDuelWord(io, room.code, room, p1Key, "STONE");
     assert.equal(RoomManager.computePhase(room), PHASES.ROUND_RESULT);
     res = disconnectAndRejoinP1(
       io,
@@ -142,7 +148,7 @@ describe("Duel sync_state per-phase contract", () => {
       points: 3,
     });
 
-    RoomManager.handleLeaveRoom(io, s1, room.code, room);
-    RoomManager.handleLeaveRoom(io, s2, room.code, room);
+    RoomManager.handleLeaveRoom(io, room.code, room, s1.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, s2.id);
   });
 });

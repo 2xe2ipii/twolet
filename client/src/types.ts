@@ -12,18 +12,23 @@ export function isActiveMatchPhase(phase: GamePhase): boolean {
 }
 
 export interface RoyalePlayer {
-  id: string;
+  id: string | null;
+  key?: string;
   name: string;
   score: number;
   isHost: boolean;
   connected: boolean;
+  inLobby?: boolean;
   ready: boolean;
+  rematchRequested?: boolean;
   finishedRound?: boolean;
   roundPoints?: number;
   roundBasePoints?: number;
   roundLengthBonus?: number;
   roundWord?: string | null;
 }
+
+export type RoomPlayer = RoyalePlayer;
 
 export interface Toast {
   id: number;
@@ -90,8 +95,12 @@ export interface GameState {
   playerKey: string;
   myRole: "p1" | "p2" | null;
   mode: GameMode;
+  isQuickMatch: boolean;
+  hostKey: string | null;
+  hostId: string | null;
+  roomPlayers: RoomPlayer[];
 
-  // 1v1 Specific
+  // Duel Specific
   names: Names;
   scores: Scores;
   matchWins: { me: number; opp: number };

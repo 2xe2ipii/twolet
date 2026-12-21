@@ -5,18 +5,19 @@ const RoomManager = require("../src/roomManager");
 const { createFakeIo } = require("./helpers/fakeIo");
 
 function setupDuelInRace(t, io, s1, s2) {
-  const room = RoomManager.createRoom(MODES.DUEL);
-  room.p1 = s1.id;
-  room.p2 = s2.id;
-  room.p2Key = "p2_test";
-  s1.join(room.code);
-  s2.join(room.code);
+  const room = RoomManager.createHostRoom(io, s1, {
+    mode: MODES.DUEL,
+    name: "Player 1",
+  });
+  RoomManager.joinRoomByCode(io, s2, room.code, "Player 2");
 
-  RoomManager.setPlayerReady(io, room.code, room, "p1");
-  RoomManager.setPlayerReady(io, room.code, room, "p2");
+  const p1Key = room.players[0].key;
+  const p2Key = room.players[1].key;
+
+  RoomManager.startMatch(io, room.code, room, s1.id);
   t.mock.timers.tick(room.match.settings.countdownMs);
-  RoomManager.submitDuelLetter(io, room.code, room, room.p1Key, "S");
-  RoomManager.submitDuelLetter(io, room.code, room, room.p2Key, "E");
+  RoomManager.submitDuelLetter(io, room.code, room, p1Key, "S");
+  RoomManager.submitDuelLetter(io, room.code, room, p2Key, "E");
   assert.equal(RoomManager.computePhase(room), PHASES.RACING);
 
   return room;
@@ -49,7 +50,6 @@ describe("Duel Drop and Rejoin pause (RoomManager)", () => {
     const pausedEvt = s2Events.find((e) => e.event === "match_paused");
     assert.ok(pausedEvt, "expected match_paused event");
     assert.equal(pausedEvt.payload.remainingMs, raceMs - 5_000);
-    assert.equal(room.p1DisconnectTimeoutId, null);
 
     // Advance 10s while paused -> still in RACING (phase timer is frozen)
     eventsBySocket.get(s2.id).length = 0;
@@ -180,7 +180,13 @@ describe("Duel Drop and Rejoin pause (RoomManager)", () => {
     const roundResultMs = room.match.settings.roundResultMs;
 
     // Player 1 scores -> enters ROUND_RESULT
-    RoomManager.submitDuelWord(io, room.code, room, room.p1Key, "scale");
+    RoomManager.submitDuelWord(
+      io,
+      room.code,
+      room,
+      room.players[0].key,
+      "scale"
+    );
     assert.equal(RoomManager.computePhase(room), PHASES.ROUND_RESULT);
 
     eventsBySocket.get(s1.id).length = 0;
