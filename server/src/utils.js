@@ -1,5 +1,6 @@
 // utils.js
 const checkWord = require("check-word");
+const { MATCH_SETTINGS_LIMITS } = require("./matchSettings");
 const words = checkWord("en");
 
 const normalizeCode = (code) =>
@@ -27,7 +28,8 @@ const generateRoomCode = (existingRooms) => {
 };
 
 const validateMove = (word, letter1, letter2, minLength) => {
-  const effectiveMinLength = Math.max(3, minLength || 3);
+  const floor = MATCH_SETTINGS_LIMITS.minAnswerLength.min;
+  const effectiveMinLength = Math.max(floor, minLength || floor);
   const cleanWord = String(word || "")
     .trim()
     .toLowerCase();

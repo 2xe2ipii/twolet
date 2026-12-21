@@ -9,7 +9,13 @@ import {
   Zap,
 } from "lucide-react";
 import { useState, useEffect } from "react";
-import type { GameMode, GameState, MatchSettings } from "../../types";
+import { GAME_MODES, isDuelMode } from "../../types";
+import type {
+  GameMode,
+  GameState,
+  MatchSettings,
+  SettingRange,
+} from "../../types";
 import { socket } from "../../socketClient";
 
 interface Props {
@@ -186,26 +192,33 @@ export function Lobby({
   if (state.roomCode) {
     const players = state.roomPlayers;
     const connectedPlayers = players.filter((p) => p.connected);
-    const isRoyale = state.mode === "ROYALE";
-    const isBlitz = state.mode === "DUEL_BLITZ";
+    const isRoyale = state.mode === GAME_MODES.ROYALE;
+    const isBlitz = state.mode === GAME_MODES.DUEL_BLITZ;
+    const isDuelSprint = isDuelMode(state.mode) && !isBlitz;
     const isHost =
       Boolean(state.hostKey && state.hostKey === state.playerKey) ||
       Boolean(state.hostId && state.hostId === socket.id);
     const settings = state.matchSettings;
-    const duelDisabled = connectedPlayers.length >= 3;
-    const minPlayers = settings?.minPlayers ?? 2;
-    const maxPlayers = settings?.maxPlayers ?? (isRoyale ? 10 : 2);
-    const hasEnoughPlayers = connectedPlayers.length >= minPlayers;
-    const underMaxPlayers = connectedPlayers.length <= maxPlayers;
+    const limits = state.settingsLimits;
+    const duelMaxPlayers = state.maxPlayersByMode?.[GAME_MODES.DUEL_SPRINT];
+    const duelDisabled =
+      duelMaxPlayers != null && connectedPlayers.length > duelMaxPlayers;
+    const minPlayers = settings?.minPlayers;
+    const maxPlayers =
+      settings?.maxPlayers ?? state.maxPlayersByMode?.[state.mode];
+    const hasEnoughPlayers =
+      minPlayers != null && connectedPlayers.length >= minPlayers;
+    const underMaxPlayers =
+      maxPlayers != null && connectedPlayers.length <= maxPlayers;
     const allInLobby = connectedPlayers.every((p) => p.inLobby !== false);
     const allReady = connectedPlayers.every((p) => p.ready);
     const canStart =
       hasEnoughPlayers && underMaxPlayers && allInLobby && allReady;
 
     let startDisabledReason = "";
-    if (!hasEnoughPlayers) {
+    if (minPlayers != null && !hasEnoughPlayers) {
       startDisabledReason = `Need at least ${minPlayers} players (${connectedPlayers.length}/${minPlayers})`;
-    } else if (!underMaxPlayers) {
+    } else if (maxPlayers != null && !underMaxPlayers) {
       startDisabledReason = `Too many players (${connectedPlayers.length}/${maxPlayers})`;
     } else if (!allInLobby) {
       const count = connectedPlayers.filter((p) => p.inLobby === false).length;
@@ -239,8 +252,7 @@ export function Lobby({
     const renderSettingRow = (
       label: string,
       value: number,
-      min: number,
-      max: number,
+      range: SettingRange | undefined,
       step: number,
       unit: string,
       onChange: (nextVal: number) => void
@@ -255,12 +267,12 @@ export function Lobby({
             {unit}
           </span>
         </div>
-        {isHost ? (
+        {isHost && range ? (
           <input
             type="range"
             aria-label={label}
-            min={min}
-            max={max}
+            min={range.min}
+            max={range.max}
             step={step}
             value={value}
             onChange={(e) => onChange(Number(e.target.value))}
@@ -269,6 +281,16 @@ export function Lobby({
         ) : null}
       </div>
     );
+
+    const msRangeToSeconds = (
+      range: SettingRange | undefined
+    ): SettingRange | undefined =>
+      range
+        ? {
+            min: Math.round(range.min / 1000),
+            max: Math.round(range.max / 1000),
+          }
+        : undefined;
 
     return (
       <div className="h-full flex items-start justify-center p-4 pt-14 md:pt-20">
@@ -322,9 +344,9 @@ export function Lobby({
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
                   Mode
                 </span>
-                {duelDisabled && (
+                {duelDisabled && duelMaxPlayers != null && (
                   <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
-                    Max 2 players for Duel
+                    Max {duelMaxPlayers} players for Duel
                   </span>
                 )}
               </div>
@@ -332,9 +354,11 @@ export function Lobby({
                 <button
                   type="button"
                   disabled={!isHost || duelDisabled}
-                  onClick={() => onUpdateRoomSettings({ mode: "1v1" })}
+                  onClick={() =>
+                    onUpdateRoomSettings({ mode: GAME_MODES.DUEL_SPRINT })
+                  }
                   className={`py-2.5 rounded-lg flex items-center justify-center gap-1.5 text-xs font-black tracking-wide transition ${
-                    state.mode === "1v1"
+                    isDuelSprint
                       ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow"
                       : "text-slate-400"
                   } ${
@@ -348,7 +372,9 @@ export function Lobby({
                 <button
                   type="button"
                   disabled={!isHost || duelDisabled}
-                  onClick={() => onUpdateRoomSettings({ mode: "DUEL_BLITZ" })}
+                  onClick={() =>
+                    onUpdateRoomSettings({ mode: GAME_MODES.DUEL_BLITZ })
+                  }
                   className={`py-2.5 rounded-lg flex items-center justify-center gap-1.5 text-xs font-black tracking-wide transition ${
                     isBlitz
                       ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow"
@@ -364,7 +390,9 @@ export function Lobby({
                 <button
                   type="button"
                   disabled={!isHost}
-                  onClick={() => onUpdateRoomSettings({ mode: "ROYALE" })}
+                  onClick={() =>
+                    onUpdateRoomSettings({ mode: GAME_MODES.ROYALE })
+                  }
                   className={`py-2.5 rounded-lg flex items-center justify-center gap-1.5 text-xs font-black tracking-wide transition ${
                     isRoyale
                       ? "bg-white dark:bg-slate-700 text-purple-600 dark:text-purple-400 shadow"
@@ -383,7 +411,11 @@ export function Lobby({
             {/* Players */}
             <div className="space-y-2">
               <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                Players ({connectedPlayers.length}/{maxPlayers})
+                Players (
+                {maxPlayers != null
+                  ? `${connectedPlayers.length}/${maxPlayers}`
+                  : connectedPlayers.length}
+                )
               </div>
               <div className="space-y-2">
                 {players.map((p) => {
@@ -465,8 +497,7 @@ export function Lobby({
                     renderSettingRow(
                       "Score to Win",
                       settings.scoreToWin,
-                      1,
-                      100,
+                      limits?.scoreToWin,
                       1,
                       " pts",
                       (v) => updateNumericSetting("scoreToWin", v)
@@ -475,8 +506,7 @@ export function Lobby({
                     renderSettingRow(
                       "Rounds",
                       settings.rounds,
-                      1,
-                      30,
+                      limits?.rounds,
                       1,
                       "",
                       (v) => updateNumericSetting("rounds", v)
@@ -484,8 +514,7 @@ export function Lobby({
                   {renderSettingRow(
                     "Min Answer Length",
                     settings.minAnswerLength,
-                    3,
-                    10,
+                    limits?.minAnswerLength,
                     1,
                     " letters",
                     (v) => updateNumericSetting("minAnswerLength", v)
@@ -493,8 +522,7 @@ export function Lobby({
                   {renderSettingRow(
                     "Countdown",
                     Math.round(settings.countdownMs / 1000),
-                    1,
-                    10,
+                    msRangeToSeconds(limits?.countdownMs),
                     1,
                     "s",
                     (v) => updateNumericSetting("countdownMs", v * 1000)
@@ -503,8 +531,7 @@ export function Lobby({
                     renderSettingRow(
                       "Pick",
                       Math.round(settings.pickMs / 1000),
-                      2,
-                      30,
+                      msRangeToSeconds(limits?.pickMs),
                       1,
                       "s",
                       (v) => updateNumericSetting("pickMs", v * 1000)
@@ -512,8 +539,7 @@ export function Lobby({
                   {renderSettingRow(
                     "Race",
                     Math.round(settings.raceMs / 1000),
-                    5,
-                    120,
+                    msRangeToSeconds(limits?.raceMs),
                     5,
                     "s",
                     (v) => updateNumericSetting("raceMs", v * 1000)
@@ -521,8 +547,7 @@ export function Lobby({
                   {renderSettingRow(
                     "Round Result",
                     Math.round(settings.roundResultMs / 1000),
-                    1,
-                    15,
+                    msRangeToSeconds(limits?.roundResultMs),
                     1,
                     "s",
                     (v) => updateNumericSetting("roundResultMs", v * 1000)

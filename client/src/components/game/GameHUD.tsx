@@ -1,4 +1,5 @@
 import { Volume2, VolumeX, Trophy, Clock, LogOut } from "lucide-react";
+import { getDuelPerspective } from "../../types";
 import type { GameState } from "../../types";
 import { socket } from "../../socketClient";
 
@@ -93,10 +94,7 @@ export function GameHUD({
   }
 
   // --- DUEL (SPRINT & BLITZ) HUD ---
-  const isP1 = state.myRole === "p1";
-  const myScore = isP1 ? state.scores.p1 : state.scores.p2;
-  const oppScore = isP1 ? state.scores.p2 : state.scores.p1;
-  const oppName = isP1 ? state.names.p2 : state.names.p1;
+  const { myScore, oppScore, oppName } = getDuelPerspective(state);
   const isBlitz = state.mode === "DUEL_BLITZ";
   const maxRounds = state.matchSettings?.rounds ?? state.totalRounds;
 

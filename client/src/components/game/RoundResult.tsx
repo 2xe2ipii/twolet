@@ -1,5 +1,18 @@
 import { useEffect, useState } from "react";
-import type { GameState } from "../../types";
+import { getDuelPerspective, isDuelMode } from "../../types";
+import type { ClaimedWord, GameState } from "../../types";
+
+interface BlitzSummaryColumn {
+  key: string;
+  label: string;
+  roundPts: number;
+  totalScore: number;
+  claims: ClaimedWord[];
+  borderClass: string;
+  accentTextClass: string;
+  chipClass: string;
+  truncateLabel?: boolean;
+}
 
 export function RoundResult({ state }: { state: GameState }) {
   const [now, setNow] = useState(() => Date.now());
@@ -13,10 +26,7 @@ export function RoundResult({ state }: { state: GameState }) {
   // --- DUEL BLITZ ROUND RESULT ---
   if (state.mode === "DUEL_BLITZ") {
     const claimed = state.roundResult?.claimedWords ?? state.claimedWords;
-    const isP1 = state.myRole === "p1";
-    const myScore = isP1 ? state.scores.p1 : state.scores.p2;
-    const oppScore = isP1 ? state.scores.p2 : state.scores.p1;
-    const oppName = isP1 ? state.names.p2 : state.names.p1;
+    const { myScore, oppScore, oppName } = getDuelPerspective(state);
     const myRole = state.myRole;
     const roundNum = state.roundResult?.round ?? state.currentRound;
 
@@ -28,6 +38,32 @@ export function RoundResult({ state }: { state: GameState }) {
     );
     const myRoundPts = myClaims.reduce((sum, c) => sum + c.points, 0);
     const oppRoundPts = oppClaims.reduce((sum, c) => sum + c.points, 0);
+
+    const columns: BlitzSummaryColumn[] = [
+      {
+        key: "me",
+        label: "YOU",
+        roundPts: myRoundPts,
+        totalScore: myScore,
+        claims: myClaims,
+        borderClass: "border-emerald-300 dark:border-emerald-500/40",
+        accentTextClass: "text-emerald-600 dark:text-emerald-400",
+        chipClass:
+          "bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200",
+      },
+      {
+        key: "opp",
+        label: oppName,
+        roundPts: oppRoundPts,
+        totalScore: oppScore,
+        claims: oppClaims,
+        borderClass: "border-red-300 dark:border-red-500/40",
+        accentTextClass: "text-red-600 dark:text-red-400",
+        chipClass:
+          "bg-red-50 dark:bg-red-500/10 text-red-800 dark:text-red-200",
+        truncateLabel: true,
+      },
+    ];
 
     const timeLeft = state.resultEndsAt
       ? Math.max(0, state.resultEndsAt - now)
@@ -51,87 +87,54 @@ export function RoundResult({ state }: { state: GameState }) {
           </div>
 
           <div className="flex-1 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-4 custom-scrollbar">
-            {/* YOU */}
-            <div className="rounded-2xl border border-emerald-300 dark:border-emerald-500/40 bg-white/80 dark:bg-slate-900/70 p-4 space-y-3">
-              <div className="flex items-end justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
-                <div>
-                  <div className="text-[10px] font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
-                    YOU
-                  </div>
-                  <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                    +{myRoundPts} {myRoundPts === 1 ? "PT" : "PTS"}
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                    TOTAL
-                  </div>
-                  <div className="text-2xl font-black text-slate-900 dark:text-white leading-none tabular-nums">
-                    {myScore}
-                  </div>
-                </div>
-              </div>
-              {myClaims.length === 0 ? (
-                <div className="text-xs font-bold text-slate-400 uppercase tracking-wider py-2 text-center">
-                  No words claimed
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {myClaims.map((c, idx) => (
+            {columns.map((col) => (
+              <div
+                key={col.key}
+                className={`rounded-2xl border ${col.borderClass} bg-white/80 dark:bg-slate-900/70 p-4 space-y-3`}
+              >
+                <div className="flex items-end justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
+                  <div>
                     <div
-                      key={`${c.word}-${idx}`}
-                      className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 text-sm font-black"
+                      className={`text-[10px] font-black uppercase tracking-widest ${col.accentTextClass}${col.truncateLabel ? " truncate max-w-[140px]" : ""}`}
                     >
-                      <span className="uppercase">{c.word}</span>
-                      <span className="font-mono text-xs tabular-nums">
-                        +{c.points}
-                      </span>
+                      {col.label}
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* OPPONENT */}
-            <div className="rounded-2xl border border-red-300 dark:border-red-500/40 bg-white/80 dark:bg-slate-900/70 p-4 space-y-3">
-              <div className="flex items-end justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
-                <div>
-                  <div className="text-[10px] font-black uppercase tracking-widest text-red-600 dark:text-red-400 truncate max-w-[140px]">
-                    {oppName}
-                  </div>
-                  <div className="text-xl font-black text-red-600 dark:text-red-400 tabular-nums">
-                    +{oppRoundPts} {oppRoundPts === 1 ? "PT" : "PTS"}
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-                    TOTAL
-                  </div>
-                  <div className="text-2xl font-black text-slate-900 dark:text-white leading-none tabular-nums">
-                    {oppScore}
-                  </div>
-                </div>
-              </div>
-              {oppClaims.length === 0 ? (
-                <div className="text-xs font-bold text-slate-400 uppercase tracking-wider py-2 text-center">
-                  No words claimed
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  {oppClaims.map((c, idx) => (
                     <div
-                      key={`${c.word}-${idx}`}
-                      className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-500/10 text-red-800 dark:text-red-200 text-sm font-black"
+                      className={`text-xl font-black ${col.accentTextClass} tabular-nums`}
                     >
-                      <span className="uppercase">{c.word}</span>
-                      <span className="font-mono text-xs tabular-nums">
-                        +{c.points}
-                      </span>
+                      +{col.roundPts} {col.roundPts === 1 ? "PT" : "PTS"}
                     </div>
-                  ))}
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                      TOTAL
+                    </div>
+                    <div className="text-2xl font-black text-slate-900 dark:text-white leading-none tabular-nums">
+                      {col.totalScore}
+                    </div>
+                  </div>
                 </div>
-              )}
-            </div>
+                {col.claims.length === 0 ? (
+                  <div className="text-xs font-bold text-slate-400 uppercase tracking-wider py-2 text-center">
+                    No words claimed
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {col.claims.map((c, idx) => (
+                      <div
+                        key={`${c.word}-${idx}`}
+                        className={`flex items-center justify-between px-3 py-1.5 rounded-xl ${col.chipClass} text-sm font-black`}
+                      >
+                        <span className="uppercase">{c.word}</span>
+                        <span className="font-mono text-xs tabular-nums">
+                          +{c.points}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
 
           <div className="shrink-0 w-full max-w-md mx-auto space-y-2">
@@ -155,8 +158,8 @@ export function RoundResult({ state }: { state: GameState }) {
     );
   }
 
-  // --- 1V1 LOGIC ---
-  if (state.mode === "1v1") {
+  // --- DUEL SPRINT LOGIC ---
+  if (isDuelMode(state.mode)) {
     const result = state.roundResult;
     if (!result) return null;
     const winner = result.winnerRole;

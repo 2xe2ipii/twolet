@@ -136,10 +136,7 @@ describe("Quick Match (Duel Sprint only)", () => {
     assert.ok(declOffer);
 
     RoomManager.handleDeclineMatch(io, s1, declOffer.payload.matchId);
-    assert.equal(
-      RoomManager.pendingMatches[declOffer.payload.matchId],
-      undefined
-    );
+    assert.equal(RoomManager.matchOffers[declOffer.payload.matchId], undefined);
     assert.equal(
       eventsBySocket.get(s1.id).find((e) => e.event === "match_cancelled")
         ?.payload.reason,
@@ -163,10 +160,7 @@ describe("Quick Match (Duel Sprint only)", () => {
     assert.ok(toOffer);
 
     t.mock.timers.tick(MATCH_OFFER_WINDOW_MS);
-    assert.equal(
-      RoomManager.pendingMatches[toOffer.payload.matchId],
-      undefined
-    );
+    assert.equal(RoomManager.matchOffers[toOffer.payload.matchId], undefined);
     for (const s of [s3, s4]) {
       assert.equal(
         eventsBySocket.get(s.id).find((e) => e.event === "match_cancelled")
@@ -248,9 +242,12 @@ describe("Quick Match (Duel Sprint only)", () => {
     );
     assert.equal(room.players[0].ready, false);
 
-    // resetRoomToLobby (return_to_lobby) rejected
+    // return_to_lobby rejected
     eventsBySocket.get(s1.id).length = 0;
-    assert.equal(RoomManager.resetRoomToLobby(io, code, room, s1.id), false);
+    assert.equal(
+      RoomManager.returnToLobby(io, code, room, p1Key, s1.id),
+      false
+    );
     assert.ok(
       eventsBySocket.get(s1.id).some((e) => e.event === "error_message"),
       "expected error_message on return_to_lobby in Quick Match"
@@ -427,6 +424,87 @@ describe("Quick Match (Duel Sprint only)", () => {
 
     RoomManager.handleLeaveRoom(io, code, room, s1.id);
     RoomManager.handleLeaveRoom(io, code, room, s2.id);
+  });
+
+  it("applies player names sent during Countdown to the Room and the Match", (t) => {
+    const { io, eventsBySocket, s1, s2, code, room, p1Key, p2Key } =
+      setupQuickMatch(t);
+    eventsBySocket.get(s1.id).length = 0;
+
+    RoomManager.setPlayerName(io, room, p1Key, "Alice");
+    RoomManager.setPlayerName(io, room, p2Key, "Bob");
+
+    assert.deepEqual(
+      room.players.map((p) => p.name),
+      ["Alice", "Bob"]
+    );
+    assert.deepEqual(
+      room.match.players.map((p) => p.name),
+      ["Alice", "Bob"]
+    );
+
+    const evts = eventsBySocket.get(s1.id);
+    const namesUpdates = evts.filter((e) => e.event === "names_update");
+    assert.deepEqual(namesUpdates[namesUpdates.length - 1]?.payload, {
+      p1: "Alice",
+      p2: "Bob",
+    });
+    const roomStates = evts.filter((e) => e.event === "room_state");
+    assert.deepEqual(
+      roomStates[roomStates.length - 1]?.payload.players.map((p) => p.name),
+      ["Alice", "Bob"]
+    );
+
+    // Names lock once the Match moves past Countdown
+    t.mock.timers.tick(QUICK_MATCH_SETTINGS.countdownMs);
+    assert.equal(RoomManager.computePhase(room), PHASES.PICKING);
+    RoomManager.setPlayerName(io, room, p1Key, "Mallory");
+    assert.equal(room.players[0].name, "Alice");
+    assert.equal(room.match.players[0].name, "Alice");
+
+    RoomManager.handleLeaveRoom(io, code, room, s1.id);
+    RoomManager.handleLeaveRoom(io, code, room, s2.id);
+  });
+
+  it("leaves the remaining player alone in the Room and blocks Rematch after the opponent leaves at Match Over", (t) => {
+    const { io, eventsBySocket, s1, s2, code, room, p1Key, p2Key } =
+      setupQuickMatch(t);
+
+    t.mock.timers.tick(QUICK_MATCH_SETTINGS.countdownMs);
+    RoomManager.submitDuelLetter(io, code, room, p1Key, "A");
+    RoomManager.submitDuelLetter(io, code, room, p2Key, "E");
+    RoomManager.submitDuelWord(io, code, room, p1Key, "ACCELERATE");
+    t.mock.timers.tick(QUICK_MATCH_SETTINGS.roundResultMs);
+    RoomManager.submitDuelLetter(io, code, room, p1Key, "A");
+    RoomManager.submitDuelLetter(io, code, room, p2Key, "E");
+    RoomManager.submitDuelWord(io, code, room, p1Key, "ACCELERATE");
+    assert.equal(RoomManager.computePhase(room), PHASES.GAME_OVER);
+
+    eventsBySocket.get(s1.id).length = 0;
+    RoomManager.handleLeaveRoom(io, code, room, s2.id);
+
+    const roomStates = eventsBySocket
+      .get(s1.id)
+      .filter((e) => e.event === "room_state");
+    const lastState = roomStates[roomStates.length - 1]?.payload;
+    assert.ok(lastState, "expected room_state for the remaining player");
+    assert.equal(lastState.phase, PHASES.GAME_OVER);
+    assert.deepEqual(
+      lastState.players.map((p) => p.key),
+      [p1Key]
+    );
+
+    assert.equal(
+      RoomManager.handleRematchRequest(io, code, room, p1Key, s1.id),
+      false
+    );
+    assert.equal(RoomManager.computePhase(room), PHASES.GAME_OVER);
+    assert.equal(
+      eventsBySocket.get(s1.id).some((e) => e.event === "pre_game"),
+      false
+    );
+
+    RoomManager.handleLeaveRoom(io, code, room, s1.id);
   });
 
   it("rejects Rematch after forfeit in Quick Match", (t) => {
