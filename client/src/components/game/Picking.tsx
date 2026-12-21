@@ -21,11 +21,19 @@ export function Picking({ state }: { state: GameState }) {
       : 0;
   const ratio = duration ? Math.max(0, Math.min(1, remaining / duration)) : 0;
 
+  const isBlitz = state.mode === "DUEL_BLITZ";
+  const maxRounds = state.matchSettings?.rounds ?? state.totalRounds;
+
   return (
     <div className="w-full h-full flex flex-col items-center pt-8 px-4 transition-colors">
       <div className="w-full max-w-md rounded-[2rem] border border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 backdrop-blur px-6 py-8 shadow-2xl relative overflow-hidden transition-colors">
         <div className="space-y-6 text-center relative z-10">
           <div className="space-y-4">
+            {isBlitz && state.phase === "PICKING" && maxRounds > 0 && (
+              <div className="inline-block px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] font-black tracking-[0.25em] uppercase tabular-nums">
+                Round {Math.max(1, state.currentRound)} / {maxRounds}
+              </div>
+            )}
             <div className="text-[10px] font-black tracking-[0.35em] uppercase text-slate-400 dark:text-slate-400">
               {state.phase === "PRE" ? "GET READY" : "PICK A LETTER"}
             </div>

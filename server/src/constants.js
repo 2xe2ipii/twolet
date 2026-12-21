@@ -1,11 +1,12 @@
 const MODES = {
   DUEL: "1v1",
+  DUEL_BLITZ: "DUEL_BLITZ",
   CLASSIC: "1v1",
   ROYALE: "ROYALE",
 };
 
 function isDuelMode(mode) {
-  return mode === MODES.DUEL;
+  return mode === MODES.DUEL || mode === MODES.DUEL_BLITZ;
 }
 
 module.exports = {

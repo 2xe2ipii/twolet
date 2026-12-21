@@ -1,6 +1,13 @@
 export type GamePhase =
   "LOBBY" | "PRE" | "PICKING" | "RACING" | "ROUND_RESULT" | "GAME_OVER";
-export type GameMode = "1v1" | "ROYALE";
+export type GameMode = "1v1" | "DUEL_BLITZ" | "ROYALE";
+
+export interface ClaimedWord {
+  word: string;
+  playerKey?: string;
+  role?: "p1" | "p2" | null;
+  points: number;
+}
 
 export function isActiveMatchPhase(phase: GamePhase): boolean {
   return (
@@ -80,6 +87,7 @@ export interface LogEntry {
   text: string;
   by: "me" | "opp" | "p1" | "p2";
   isError: boolean;
+  reason?: string;
 }
 
 export interface RoundResultData {
@@ -87,6 +95,8 @@ export interface RoundResultData {
   winnerName?: string | null;
   word?: string | null;
   points?: number | null;
+  claimedWords?: ClaimedWord[];
+  round?: number;
 }
 
 export interface GameState {
@@ -122,6 +132,7 @@ export interface GameState {
   resultEndsAt: number | null;
   activeLetters: string[];
   lockedLetter: string | null;
+  claimedWords: ClaimedWord[];
   battleLog: LogEntry[];
   matchWord: string;
   matchPoints: number | null;

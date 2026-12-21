@@ -3,6 +3,7 @@ import { socket } from "../socketClient";
 import confetti from "canvas-confetti";
 import { isActiveMatchPhase } from "../types";
 import type {
+  ClaimedWord,
   GameMode,
   GameState,
   LogEntry,
@@ -16,6 +17,19 @@ import type {
 } from "../types";
 
 const cleanName = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, 16);
+
+const normalizeWireMode = (mode?: string): GameMode => {
+  const upper = String(mode || "")
+    .trim()
+    .toUpperCase();
+  if (upper === "ROYALE") return "ROYALE";
+  if (upper === "DUEL_BLITZ" || upper === "DUELBLITZ" || upper === "BLITZ") {
+    return "DUEL_BLITZ";
+  }
+  return "1v1";
+};
+
+const isDuelMode = (mode: GameMode) => mode === "1v1" || mode === "DUEL_BLITZ";
 
 export function useGameSocket(
   playerName: string,
@@ -37,6 +51,7 @@ export function useGameSocket(
     resultEndsAt: null,
     activeLetters: [],
     lockedLetter: null,
+    claimedWords: [],
     battleLog: [],
     opponentTyping: false,
     roundResult: null,
@@ -95,6 +110,7 @@ export function useGameSocket(
       resultEndsAt: null,
       activeLetters: [],
       lockedLetter: null,
+      claimedWords: [],
       battleLog: [],
       matchWord: "",
       matchPoints: null,
@@ -289,13 +305,13 @@ export function useGameSocket(
       settings?: MatchSettings | null;
       isQuickMatch?: boolean;
     }) => {
-      const isRoyale = String(mode || "").toUpperCase() === "ROYALE";
+      const nextMode = normalizeWireMode(mode);
       updateState({
         roomCode: code,
         myRole: role ?? null,
         playerKey,
         pendingMatch: null,
-        mode: isRoyale ? "ROYALE" : "1v1",
+        mode: nextMode,
         ...(hostKey !== undefined ? { hostKey } : {}),
         ...(hostId !== undefined ? { hostId } : {}),
         ...(settings !== undefined ? { matchSettings: settings } : {}),
@@ -373,6 +389,7 @@ export function useGameSocket(
       round?: number;
       totalRounds?: number;
       letters?: string[];
+      claimedWords?: ClaimedWord[];
       draw?: boolean;
       roundEndsAt?: number | null;
       resultEndsAt?: number | null;
@@ -380,12 +397,14 @@ export function useGameSocket(
       pickEndsAt?: number | null;
     }) => {
       if (!isInRoom()) return;
-      const nextMode = data.mode ?? stateRef.current.mode;
+      const nextMode = data.mode
+        ? normalizeWireMode(data.mode)
+        : stateRef.current.mode;
       const nextPlayers = data.players ?? stateRef.current.roomPlayers;
       const myKey = stateRef.current.playerKey;
       const myIndex = nextPlayers.findIndex((p) => p.key === myKey);
       const me = myIndex >= 0 ? nextPlayers[myIndex] : undefined;
-      const isDuel = nextMode === "1v1";
+      const isDuel = isDuelMode(nextMode);
       const isQuickMatch =
         typeof data.isQuickMatch === "boolean"
           ? data.isQuickMatch
@@ -427,10 +446,16 @@ export function useGameSocket(
               activeLetters: [],
               lockedLetter: null,
               rematchStatus: null,
+              claimedWords: [],
             }
-          : typeof data.draw === "boolean"
-            ? { matchDraw: data.draw }
-            : {}),
+          : {
+              ...(Array.isArray(data.claimedWords)
+                ? { claimedWords: data.claimedWords }
+                : {}),
+              ...(typeof data.draw === "boolean"
+                ? { matchDraw: data.draw }
+                : {}),
+            }),
         ...(data.settings !== undefined
           ? { matchSettings: data.settings }
           : {}),
@@ -515,12 +540,13 @@ export function useGameSocket(
         resultEndsAt: number | null;
         roundResult?: GameState["roundResult"];
         letters?: string[];
+        claimedWords?: ClaimedWord[];
         lockedLetter?: string | null;
         rematch: RematchStatus | null;
       }) => {
         if (!isInRoom()) return;
         updateState({
-          ...(s.mode ? { mode: s.mode } : {}),
+          ...(s.mode ? { mode: normalizeWireMode(s.mode) } : {}),
           ...(typeof s.isQuickMatch === "boolean"
             ? { isQuickMatch: s.isQuickMatch }
             : {}),
@@ -557,6 +583,9 @@ export function useGameSocket(
           roundResult:
             s.phase === "ROUND_RESULT" ? (s.roundResult ?? null) : null,
           activeLetters: s.letters || [],
+          ...(Array.isArray(s.claimedWords)
+            ? { claimedWords: s.claimedWords }
+            : {}),
           ...(s.lockedLetter !== undefined
             ? { lockedLetter: s.lockedLetter }
             : {}),
@@ -631,26 +660,33 @@ export function useGameSocket(
           pausedRemainingMs: null,
           activeLetters: [],
           lockedLetter: null,
+          claimedWords: [],
           battleLog: [],
+          currentRound: 0,
         });
         setName();
       }
     );
 
-    socket.on("pick_start", ({ endsAt }: { endsAt: number | null }) => {
-      if (!isInRoom()) return;
-      updateState({
-        phase: "PICKING",
-        pickEndsAt: endsAt,
-        preEndsAt: null,
-        roundEndsAt: null,
-        resultEndsAt: null,
-        activeLetters: [],
-        lockedLetter: null,
-        battleLog: [],
-        opponentTyping: false,
-      });
-    });
+    socket.on(
+      "pick_start",
+      ({ endsAt, round }: { endsAt: number | null; round?: number }) => {
+        if (!isInRoom()) return;
+        updateState({
+          phase: "PICKING",
+          pickEndsAt: endsAt,
+          preEndsAt: null,
+          roundEndsAt: null,
+          resultEndsAt: null,
+          activeLetters: [],
+          lockedLetter: null,
+          claimedWords: [],
+          battleLog: [],
+          opponentTyping: false,
+          ...(typeof round === "number" ? { currentRound: round } : {}),
+        });
+      }
+    );
 
     socket.on(
       "round_start",
@@ -658,14 +694,15 @@ export function useGameSocket(
         letters,
         endsAt,
         round,
+        claimedWords,
       }: {
         letters?: string[];
         endsAt: number | null;
         round?: number;
+        claimedWords?: ClaimedWord[];
       }) => {
         if (!isInRoom()) return;
-        const isRoyale =
-          stateRef.current.mode === "ROYALE" || typeof round === "number";
+        const isRoyale = stateRef.current.mode === "ROYALE";
 
         updateState({
           phase: "RACING",
@@ -673,15 +710,12 @@ export function useGameSocket(
           pickEndsAt: null,
           resultEndsAt: null,
           activeLetters: letters || [],
+          claimedWords: Array.isArray(claimedWords) ? claimedWords : [],
           roundResult: null,
           battleLog: [],
           opponentTyping: false,
-          ...(isRoyale
-            ? {
-                mode: "ROYALE",
-                currentRound: round ?? stateRef.current.currentRound,
-              }
-            : {}),
+          ...(typeof round === "number" ? { currentRound: round } : {}),
+          ...(isRoyale ? { mode: "ROYALE" } : {}),
         });
       }
     );
@@ -695,6 +729,7 @@ export function useGameSocket(
         word?: string | null;
         points?: number | null;
         scores?: Scores;
+        claimedWords?: ClaimedWord[];
         round?: number;
       }) => {
         if (!isInRoom()) return;
@@ -726,23 +761,29 @@ export function useGameSocket(
           return;
         }
 
-        // 1v1 Result
-        const { winnerRole, word, scores, points } = payload || {};
+        // Duel Sprint / Blitz Result
+        const { winnerRole, word, scores, points, claimedWords, round } =
+          payload || {};
         updateState({
           phase: "ROUND_RESULT",
           resultEndsAt: endsAt,
           roundEndsAt: null,
           ...(scores ? { scores } : {}),
+          ...(Array.isArray(claimedWords) ? { claimedWords } : {}),
+          ...(typeof round === "number" ? { currentRound: round } : {}),
           roundResult: {
             winnerRole,
             word,
             points: typeof points === "number" ? points : null,
+            ...(Array.isArray(claimedWords) ? { claimedWords } : {}),
+            ...(typeof round === "number" ? { round } : {}),
           },
           lockedLetter: null,
         });
 
         const won = winnerRole === stateRef.current.myRole;
         if (winnerRole) playSfx(won ? "point" : "click");
+        else if (stateRef.current.mode === "DUEL_BLITZ") playSfx("click");
       }
     );
 
@@ -761,6 +802,8 @@ export function useGameSocket(
         winningWord?: string | null;
         points?: number | null;
         scores?: Scores;
+        claimedWords?: ClaimedWord[];
+        round?: number;
       }) => {
         if (!isInRoom()) return;
         // Royale Match Over
@@ -797,21 +840,33 @@ export function useGameSocket(
           return;
         }
 
-        // 1v1 Match Over
-        const { winnerRole, winningWord, scores, forfeit, points, draw } =
-          payload || {};
-        const won = winnerRole === stateRef.current.myRole;
-        playSfx(won ? "win" : "lose");
+        // Duel Sprint / Blitz Match Over
+        const {
+          winnerRole,
+          winningWord,
+          scores,
+          forfeit,
+          points,
+          draw,
+          claimedWords,
+          round,
+        } = payload || {};
+        const isDraw = Boolean(draw);
+        const won = !isDraw && winnerRole === stateRef.current.myRole;
+        const lost = !isDraw && Boolean(winnerRole) && !won;
+        playSfx(won ? "win" : isDraw ? "click" : "lose");
         if (won)
           confetti({ particleCount: 180, spread: 75, origin: { y: 0.7 } });
 
         updateState({
           phase: "GAME_OVER",
           ...(scores ? { scores } : {}),
+          ...(Array.isArray(claimedWords) ? { claimedWords } : {}),
+          ...(typeof round === "number" ? { currentRound: round } : {}),
           matchWord: winningWord || "",
           matchPoints: typeof points === "number" ? points : null,
           matchWinnerRole: winnerRole ?? null,
-          matchDraw: Boolean(draw),
+          matchDraw: isDraw,
           matchForfeit: Boolean(forfeit),
           matchPaused: false,
           pausedRemainingMs: null,
@@ -822,9 +877,56 @@ export function useGameSocket(
           roundResult: null,
           matchWins: {
             me: stateRef.current.matchWins.me + (won ? 1 : 0),
-            opp: stateRef.current.matchWins.opp + (won ? 0 : 1),
+            opp: stateRef.current.matchWins.opp + (lost ? 1 : 0),
           },
         });
+      }
+    );
+
+    socket.on(
+      "word_claimed",
+      ({
+        role,
+        word,
+        points,
+        scores,
+        claimedWords,
+        round,
+      }: {
+        playerKey?: string;
+        role?: "p1" | "p2" | null;
+        word: string;
+        points: number;
+        scores: Scores;
+        claimedWords: ClaimedWord[];
+        round?: number;
+      }) => {
+        if (!isInRoom()) return;
+        const isMe = role === stateRef.current.myRole;
+        if (isMe) playSfx("point");
+        else playSfx("click");
+
+        const entry: LogEntry = {
+          id: Date.now() + Math.random(),
+          text: `${word.toUpperCase()} +${points}`,
+          by: isMe ? "me" : "opp",
+          isError: false,
+        };
+
+        stateRef.current = {
+          ...stateRef.current,
+          scores,
+          claimedWords,
+          ...(typeof round === "number" ? { currentRound: round } : {}),
+          battleLog: [...stateRef.current.battleLog.slice(-6), entry],
+        };
+        setState((prev) => ({
+          ...prev,
+          scores,
+          claimedWords,
+          ...(typeof round === "number" ? { currentRound: round } : {}),
+          battleLog: [...prev.battleLog.slice(-6), entry],
+        }));
       }
     );
 
@@ -846,6 +948,7 @@ export function useGameSocket(
           text: reason ? `${text} (${reason})` : String(text || ""),
           by,
           isError: true,
+          reason,
         };
         setState((prev) => ({
           ...prev,
@@ -888,6 +991,7 @@ export function useGameSocket(
         roundResult: null,
         activeLetters: [],
         lockedLetter: null,
+        claimedWords: [],
         readyStatus: { p1: false, p2: false },
       });
     });

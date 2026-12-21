@@ -1,4 +1,13 @@
-import { Copy, Users, LogOut, Swords, Crown, Play, Plus } from "lucide-react";
+import {
+  Copy,
+  Users,
+  LogOut,
+  Swords,
+  Crown,
+  Play,
+  Plus,
+  Zap,
+} from "lucide-react";
 import { useState, useEffect } from "react";
 import type { GameMode, GameState, MatchSettings } from "../../types";
 import { socket } from "../../socketClient";
@@ -196,6 +205,7 @@ export function Lobby({
     const players = state.roomPlayers;
     const connectedPlayers = players.filter((p) => p.connected);
     const isRoyale = state.mode === "ROYALE";
+    const isBlitz = state.mode === "DUEL_BLITZ";
     const isHost =
       Boolean(state.hostKey && state.hostKey === state.playerKey) ||
       Boolean(state.hostId && state.hostId === socket.id);
@@ -289,7 +299,11 @@ export function Lobby({
               </div>
               <div>
                 <div className="text-[10px] font-black tracking-widest uppercase text-slate-500">
-                  {isRoyale ? "ROYALE ROOM" : "DUEL SPRINT ROOM"}
+                  {isRoyale
+                    ? "ROYALE ROOM"
+                    : isBlitz
+                      ? "DUEL BLITZ ROOM"
+                      : "DUEL SPRINT ROOM"}
                 </div>
                 <div className="text-2xl font-black text-slate-900 dark:text-white">
                   CODE:{" "}
@@ -332,13 +346,13 @@ export function Lobby({
                   </span>
                 )}
               </div>
-              <div className="grid grid-cols-2 bg-slate-100 dark:bg-slate-800/60 p-1 rounded-xl gap-1">
+              <div className="grid grid-cols-3 bg-slate-100 dark:bg-slate-800/60 p-1 rounded-xl gap-1">
                 <button
                   type="button"
                   disabled={!isHost || duelDisabled}
                   onClick={() => onUpdateRoomSettings({ mode: "1v1" })}
-                  className={`py-2.5 rounded-lg flex items-center justify-center gap-2 text-xs font-black tracking-wide transition ${
-                    !isRoyale
+                  className={`py-2.5 rounded-lg flex items-center justify-center gap-1.5 text-xs font-black tracking-wide transition ${
+                    state.mode === "1v1"
                       ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow"
                       : "text-slate-400"
                   } ${
@@ -347,13 +361,29 @@ export function Lobby({
                       : "opacity-60 cursor-not-allowed"
                   }`}
                 >
-                  <Swords size={15} /> Duel Sprint
+                  <Swords size={14} /> Duel Sprint
+                </button>
+                <button
+                  type="button"
+                  disabled={!isHost || duelDisabled}
+                  onClick={() => onUpdateRoomSettings({ mode: "DUEL_BLITZ" })}
+                  className={`py-2.5 rounded-lg flex items-center justify-center gap-1.5 text-xs font-black tracking-wide transition ${
+                    isBlitz
+                      ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow"
+                      : "text-slate-400"
+                  } ${
+                    isHost && !duelDisabled
+                      ? "hover:text-emerald-500 cursor-pointer"
+                      : "opacity-60 cursor-not-allowed"
+                  }`}
+                >
+                  <Zap size={14} /> Duel Blitz
                 </button>
                 <button
                   type="button"
                   disabled={!isHost}
                   onClick={() => onUpdateRoomSettings({ mode: "ROYALE" })}
-                  className={`py-2.5 rounded-lg flex items-center justify-center gap-2 text-xs font-black tracking-wide transition ${
+                  className={`py-2.5 rounded-lg flex items-center justify-center gap-1.5 text-xs font-black tracking-wide transition ${
                     isRoyale
                       ? "bg-white dark:bg-slate-700 text-purple-600 dark:text-purple-400 shadow"
                       : "text-slate-400"
@@ -363,7 +393,7 @@ export function Lobby({
                       : "opacity-80 cursor-default"
                   }`}
                 >
-                  <Crown size={15} /> Royale
+                  <Crown size={14} /> Royale
                 </button>
               </div>
             </div>

@@ -46,11 +46,15 @@ const cleanPlayerName = (name) =>
 
 const normalizeMode = (raw) => {
   if (raw === MODES.ROYALE) return MODES.ROYALE;
+  if (raw === MODES.DUEL_BLITZ) return MODES.DUEL_BLITZ;
   if (raw === MODES.DUEL) return MODES.DUEL;
   const upper = String(raw || "")
     .trim()
     .toUpperCase();
   if (upper === "ROYALE") return MODES.ROYALE;
+  if (upper === "DUEL_BLITZ" || upper === "DUELBLITZ" || upper === "BLITZ") {
+    return MODES.DUEL_BLITZ;
+  }
   if (upper === "DUEL" || upper === "1V1" || upper === "CLASSIC") {
     return MODES.DUEL;
   }
@@ -220,6 +224,14 @@ const serializePlayers = (room) => {
   });
 };
 
+const serializeClaimedWords = (room, claimedWords) =>
+  (claimedWords || []).map((c) => ({
+    word: c.word,
+    playerKey: c.playerKey,
+    role: roleOfKey(room, c.playerKey),
+    points: c.points,
+  }));
+
 const buildRoomStatePayload = (room) => {
   const m = room.match;
   const phase = computePhase(room);
@@ -237,6 +249,9 @@ const buildRoomStatePayload = (room) => {
     round: m ? m.round : 0,
     totalRounds: activeSettings.rounds ?? 0,
     letters: m ? m.letterPair : [],
+    ...(room.mode === MODES.DUEL_BLITZ
+      ? { claimedWords: serializeClaimedWords(room, m?.claimedWords) }
+      : {}),
     draw: Boolean(m && m.draw),
     roundEndsAt: phase === PHASES.RACING ? m.phaseEndsAt : null,
     resultEndsAt: phase === PHASES.ROUND_RESULT ? m.phaseEndsAt : null,
@@ -305,13 +320,21 @@ const buildSyncStatePayload = (room, player) => {
     roundResult:
       phase === PHASES.ROUND_RESULT
         ? isDuel
-          ? {
-              winnerRole: m.roundWinnerKey
-                ? roleOfKey(room, m.roundWinnerKey)
-                : null,
-              word: m.roundWinningWord,
-              points: m.roundWinnerPoints,
-            }
+          ? room.mode === MODES.DUEL_BLITZ
+            ? {
+                winnerRole: null,
+                word: null,
+                points: null,
+                claimedWords: serializeClaimedWords(room, m.claimedWords),
+                round: m.round,
+              }
+            : {
+                winnerRole: m.roundWinnerKey
+                  ? roleOfKey(room, m.roundWinnerKey)
+                  : null,
+                word: m.roundWinningWord,
+                points: m.roundWinnerPoints,
+              }
           : {
               winnerName: m.roundWinnerName ?? null,
               word: m.roundWinningWord ?? null,
@@ -322,6 +345,9 @@ const buildSyncStatePayload = (room, player) => {
     pausedRemainingMs: m ? m.pausedRemainingMs : null,
     lockedLetter: myMatchPlayer ? myMatchPlayer.pickedLetter : null,
     letters: m ? m.letterPair : [],
+    ...(room.mode === MODES.DUEL_BLITZ
+      ? { claimedWords: serializeClaimedWords(room, m?.claimedWords) }
+      : {}),
   };
 };
 
@@ -510,18 +536,49 @@ const emitDuelMessage = (io, code, room, msg) => {
       });
       break;
     case "Pick":
-      target.emit("pick_start", { endsAt: msg.payload.endsAt });
+      target.emit("pick_start", {
+        endsAt: msg.payload.endsAt,
+        ...(typeof msg.payload.round === "number"
+          ? { round: msg.payload.round }
+          : {}),
+      });
       break;
     case "Race":
       target.emit("round_start", {
         letters: msg.payload.letterPair,
         endsAt: msg.payload.endsAt,
+        ...(typeof msg.payload.round === "number"
+          ? { round: msg.payload.round }
+          : {}),
+        ...(Array.isArray(msg.payload.claimedWords)
+          ? {
+              claimedWords: serializeClaimedWords(
+                room,
+                msg.payload.claimedWords
+              ),
+            }
+          : {}),
       });
       break;
     case "AttemptFailed":
       target.emit("attempt_failed", {
         text: msg.payload.text,
+        reason: msg.payload.reason,
         playerId: socketIdOfKey(room, msg.payload.playerKey),
+      });
+      break;
+    case "WordClaimed":
+      target.emit("word_claimed", {
+        playerKey: msg.payload.playerKey,
+        role: roleOfKey(room, msg.payload.playerKey),
+        word: msg.payload.word,
+        points: msg.payload.points,
+        scores: {
+          p1: msg.payload.scores[p1Key] ?? 0,
+          p2: msg.payload.scores[p2Key] ?? 0,
+        },
+        claimedWords: serializeClaimedWords(room, msg.payload.claimedWords),
+        round: msg.payload.round,
       });
       break;
     case "RoundResult":
@@ -536,6 +593,17 @@ const emitDuelMessage = (io, code, room, msg) => {
           p2: msg.payload.scores[p2Key] ?? 0,
         },
         endsAt: msg.payload.endsAt,
+        ...(Array.isArray(msg.payload.claimedWords)
+          ? {
+              claimedWords: serializeClaimedWords(
+                room,
+                msg.payload.claimedWords
+              ),
+            }
+          : {}),
+        ...(typeof msg.payload.round === "number"
+          ? { round: msg.payload.round }
+          : {}),
       });
       break;
     case "Paused":
@@ -569,6 +637,17 @@ const emitDuelMessage = (io, code, room, msg) => {
         forfeitedRole: msg.payload.forfeitedBy
           ? roleOfKey(room, msg.payload.forfeitedBy)
           : null,
+        ...(Array.isArray(msg.payload.claimedWords)
+          ? {
+              claimedWords: serializeClaimedWords(
+                room,
+                msg.payload.claimedWords
+              ),
+            }
+          : {}),
+        ...(typeof msg.payload.round === "number"
+          ? { round: msg.payload.round }
+          : {}),
       });
       break;
   }
@@ -821,9 +900,12 @@ const startMatch = (io, code, room, requesterId, overrides = {}) => {
     p.inLobby = true;
   });
 
-  const matchMode = isDuelMode(room.mode)
-    ? MATCH_MODES.DUEL
-    : MATCH_MODES.ROYALE;
+  const matchMode =
+    room.mode === MODES.DUEL_BLITZ
+      ? MATCH_MODES.DUEL_BLITZ
+      : room.mode === MODES.DUEL
+        ? MATCH_MODES.DUEL
+        : MATCH_MODES.ROYALE;
   const players = connectedPlayers.map((p) => ({
     key: p.key,
     name: p.name,

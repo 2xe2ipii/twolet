@@ -137,8 +137,39 @@ describe("buildMatchSettings", () => {
     assert.equal(duel.roundResultMs, 3000);
   });
 
+  it("returns Duel Blitz defaults with 5 Rounds and 25s Race", () => {
+    const settings = buildMatchSettings(MODES.DUEL_BLITZ);
+
+    assert.deepEqual(settings, {
+      scoreToWin: null,
+      minAnswerLength: 3,
+      rounds: 5,
+      minPlayers: 2,
+      maxPlayers: 2,
+      pointsTable: null,
+      pointsAfterTable: null,
+      countdownMs: 3000,
+      pickMs: 5000,
+      raceMs: 25000,
+      roundResultMs: 5000,
+    });
+    assert.equal(Object.isFrozen(settings), true);
+
+    const clamped = buildMatchSettings(MODES.DUEL_BLITZ, {
+      scoreToWin: 20,
+      rounds: 8,
+      raceMs: 40000,
+      minAnswerLength: 2,
+    });
+    assert.equal(clamped.scoreToWin, null);
+    assert.equal(clamped.rounds, 8);
+    assert.equal(clamped.raceMs, 40000);
+    assert.equal(clamped.minAnswerLength, 3);
+  });
+
   it("identifies Duel modes with isDuelMode", () => {
     assert.equal(isDuelMode(MODES.DUEL), true);
+    assert.equal(isDuelMode(MODES.DUEL_BLITZ), true);
     assert.equal(isDuelMode(MODES.ROYALE), false);
     assert.equal(isDuelMode("UNKNOWN"), false);
   });
