@@ -69,6 +69,15 @@ const roleOfSocket = (r, id) =>
 const opponentSocketId = (r, role) => (role === "p1" ? r.p2 : r.p1);
 const socketIdOfKey = (r, k) =>
   k === r.p1Key ? r.p1 : k === r.p2Key ? r.p2 : null;
+const clearDuelSeat = (room, role) => {
+  if (role === "p1") {
+    room.p1 = null;
+    room.p1Ready = false;
+  } else {
+    room.p2 = null;
+    room.p2Ready = false;
+  }
+};
 
 const WIRE_PHASE_BY_MATCH_PHASE = {
   [MATCH_PHASES.COUNTDOWN]: PHASES.PRE,
@@ -182,19 +191,6 @@ const handleLeaveRoom = (io, code, room, socketId) => {
         Date.now()
       );
 
-      if (room.match.phase === MATCH_PHASES.MATCH_OVER) {
-        const leaderboard = [...room.match.players]
-          .sort((a, b) => b.score - a.score)
-          .map((mp) => ({
-            id: royaleSocketIdOfKey(room, mp.key),
-            key: mp.key,
-            name: mp.name,
-            score: mp.score,
-          }));
-        io.to(socketId).emit("match_over", { leaderboard, forfeit: true });
-        clearAllTimers(room);
-      }
-
       player.id = null;
 
       if (!room.players.some((p) => p.connected)) {
@@ -238,14 +234,7 @@ const handleLeaveRoom = (io, code, room, socketId) => {
     );
     clearAllTimers(room);
 
-    if (role === "p1") {
-      room.p1 = null;
-      room.p1Ready = false;
-    } else {
-      room.p2 = null;
-      room.p2Ready = false;
-    }
-
+    clearDuelSeat(room, role);
     leaveSocketRoom(io, code, socketId);
 
     if (!room.p1 && !room.p2) {
@@ -256,13 +245,7 @@ const handleLeaveRoom = (io, code, room, socketId) => {
 
   // Match Over -> leave cleanly without disturbing the other player
   if (room.match && room.match.phase === MATCH_PHASES.MATCH_OVER) {
-    if (role === "p1") {
-      room.p1 = null;
-      room.p1Ready = false;
-    } else {
-      room.p2 = null;
-      room.p2Ready = false;
-    }
+    clearDuelSeat(room, role);
     room.rematch[role] = false;
     leaveSocketRoom(io, code, socketId);
 
@@ -274,13 +257,7 @@ const handleLeaveRoom = (io, code, room, socketId) => {
   }
 
   // Lobby (no Match yet) -> not a Forfeit; notify opponent and close room
-  if (role === "p1") {
-    room.p1 = null;
-    room.p1Ready = false;
-  } else {
-    room.p2 = null;
-    room.p2Ready = false;
-  }
+  clearDuelSeat(room, role);
   leaveSocketRoom(io, code, socketId);
   clearAllTimers(room);
 
@@ -535,20 +512,11 @@ const createRoyaleRoom = (io, socket) => {
 };
 
 const setRoyalePlayerName = (io, room, playerKey, name) => {
-  if (!room || room.mode !== MODES.ROYALE) return;
+  if (!room || room.mode !== MODES.ROYALE || room.match) return;
   const p = room.players.find((x) => x.key === playerKey);
   if (!p) return;
 
   p.name = name;
-  if (room.match) {
-    dispatchMatchAction(
-      io,
-      room.code,
-      room,
-      { type: "SetName", playerKey, name },
-      Date.now()
-    );
-  }
   broadcastRoyaleState(io, room);
 };
 
@@ -762,16 +730,9 @@ const handleDisconnect = (io, code, room, socketId) => {
   }
 
   // ---------------- CLASSIC (1v1) ----------------
-  let role = null;
-  if (room.p1 === socketId) {
-    role = "p1";
-    room.p1 = null;
-    room.p1Ready = false;
-  } else if (room.p2 === socketId) {
-    role = "p2";
-    room.p2 = null;
-    room.p2Ready = false;
-  } else return;
+  const role = roleOfSocket(room, socketId);
+  if (!role) return;
+  clearDuelSeat(room, role);
 
   if (computePhase(room) === PHASES.LOBBY) {
     io.to(code).emit("ready_status", { p1: room.p1Ready, p2: room.p2Ready });
@@ -870,6 +831,15 @@ const handleRejoin = (io, socket, code, room, role) => {
     roundEndsAt: phase === PHASES.RACING ? updatedMatch.phaseEndsAt : null,
     resultEndsAt:
       phase === PHASES.ROUND_RESULT ? updatedMatch.phaseEndsAt : null,
+    roundResult:
+      phase === PHASES.ROUND_RESULT
+        ? {
+            winnerRole: updatedMatch.roundWinnerKey
+              ? roleOfKey(room, updatedMatch.roundWinnerKey)
+              : null,
+            word: updatedMatch.roundWinningWord,
+          }
+        : null,
     paused: Boolean(updatedMatch && updatedMatch.paused),
     pausedRemainingMs: updatedMatch ? updatedMatch.pausedRemainingMs : null,
     lockedLetter: myPlayer ? myPlayer.pickedLetter : null,
@@ -889,21 +859,46 @@ const handleRoyaleRejoin = (io, socket, code, room, playerKey) => {
     return;
   }
 
-  const now = Date.now();
-  const matchPlayer = room.match?.players.find((mp) => mp.key === playerKey);
-  if (
-    matchPlayer &&
-    (matchPlayer.forfeited ||
-      (matchPlayer.graceEndsAt != null && now >= matchPlayer.graceEndsAt))
-  ) {
-    socket.leave(code);
-    socket.emit("rejoin_failed", "You forfeited this match");
+  if (room.match) {
+    const result = act(
+      room.match,
+      { type: "Rejoin", playerKey: player.key },
+      Date.now()
+    );
+    const updatedPlayer = result.match.players.find(
+      (mp) => mp.key === player.key
+    );
+    if (!updatedPlayer || updatedPlayer.forfeited) {
+      applyMatchResult(io, code, room, result);
+      socket.leave(code);
+      socket.emit("rejoin_failed", "You forfeited this match");
+      return;
+    }
+
+    player.id = socket.id;
+    player.connected = true;
+    socket.join(room.code);
+
+    if (
+      !room.hostId ||
+      !room.players.some((p) => p.id === room.hostId && p.connected)
+    ) {
+      updateRoyaleHost(io, room);
+    }
+
+    socket.emit("rejoined_room", {
+      code: room.code,
+      mode: MODES.ROYALE,
+      playerKey: player.key,
+      hostId: room.hostId,
+    });
+
+    applyMatchResult(io, code, room, result);
     return;
   }
 
   player.id = socket.id;
   player.connected = true;
-
   socket.join(room.code);
 
   if (
@@ -920,17 +915,7 @@ const handleRoyaleRejoin = (io, socket, code, room, playerKey) => {
     hostId: room.hostId,
   });
 
-  if (room.match) {
-    dispatchMatchAction(
-      io,
-      code,
-      room,
-      { type: "Rejoin", playerKey: player.key },
-      now
-    );
-  } else {
-    broadcastRoyaleState(io, room);
-  }
+  broadcastRoyaleState(io, room);
 };
 
 // -------------------- 1v1 Queue + Accept/Decline Match --------------------

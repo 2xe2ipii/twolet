@@ -2,57 +2,7 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { MODES, PHASES, REJOIN_GRACE_MS } = require("../src/constants");
 const RoomManager = require("../src/roomManager");
-
-function createFakeIo() {
-  const roomMembers = new Map();
-  const eventsBySocket = new Map();
-  const sockets = new Map();
-
-  const record = (socketId, event, payload) => {
-    if (!eventsBySocket.has(socketId)) eventsBySocket.set(socketId, []);
-    eventsBySocket.get(socketId).push({ event, payload });
-  };
-
-  const makeSocket = (id) => {
-    const sock = {
-      id,
-      join(code) {
-        if (!roomMembers.has(code)) roomMembers.set(code, new Set());
-        roomMembers.get(code).add(id);
-      },
-      leave(code) {
-        roomMembers.get(code)?.delete(id);
-      },
-      emit(event, payload) {
-        record(id, event, payload);
-      },
-    };
-    sockets.set(id, sock);
-    eventsBySocket.set(id, []);
-    return sock;
-  };
-
-  const io = {
-    sockets: { sockets },
-    to(target) {
-      return {
-        emit(event, payload) {
-          if (sockets.has(target)) {
-            record(target, event, payload);
-            return;
-          }
-          const members = roomMembers.get(target);
-          if (!members) return;
-          for (const sid of [...members]) {
-            record(sid, event, payload);
-          }
-        },
-      };
-    },
-  };
-
-  return { io, makeSocket, eventsBySocket, roomMembers };
-}
+const { createFakeIo } = require("./helpers/fakeIo");
 
 function setupDuelInRace(t, io, s1, s2) {
   const room = RoomManager.createRoom(MODES.DUEL);
@@ -214,6 +164,56 @@ describe("Duel Drop and Rejoin pause (RoomManager)", () => {
 
     // Room is cleaned up since both players are gone
     assert.equal(RoomManager.getRoom(room.code), undefined);
+  });
+
+  it("preserves Round Result details in sync_state when a Duel player drops and rejoins during Round Result", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+
+    const { io, makeSocket, eventsBySocket } = createFakeIo();
+    const s1 = makeSocket("sock-1");
+    const s2 = makeSocket("sock-2");
+    const room = setupDuelInRace(t, io, s1, s2);
+    const roundResultMs = room.match.settings.roundResultMs;
+
+    // Player 1 scores -> enters ROUND_RESULT
+    RoomManager.submitDuelWord(io, room.code, room, room.p1Key, "scale");
+    assert.equal(RoomManager.computePhase(room), PHASES.ROUND_RESULT);
+
+    eventsBySocket.get(s1.id).length = 0;
+    eventsBySocket.get(s2.id).length = 0;
+
+    // 1s into Round Result, p2 drops -> paused
+    t.mock.timers.tick(1_000);
+    s2.leave(room.code);
+    RoomManager.handleDisconnect(io, room.code, room, s2.id);
+
+    // p2 rejoins 4s later within grace -> sync_state must carry roundResult
+    t.mock.timers.tick(4_000);
+    const s2New = makeSocket("sock-2-new");
+    s2New.join(room.code);
+    const rejoinNow = Date.now();
+    RoomManager.handleRejoin(io, s2New, room.code, room, "p2");
+
+    const s2Sync = eventsBySocket
+      .get(s2New.id)
+      .find((e) => e.event === "sync_state");
+    assert.ok(s2Sync, "expected sync_state for rejoining player");
+    assert.equal(s2Sync.payload.phase, PHASES.ROUND_RESULT);
+    assert.equal(s2Sync.payload.resultEndsAt, rejoinNow + (roundResultMs - 1_000));
+    assert.deepEqual(s2Sync.payload.roundResult, {
+      winnerRole: "p1",
+      word: "scale",
+    });
+
+    // Advance past remaining Round Result -> transitions to PICK and clears roundResult
+    t.mock.timers.tick(roundResultMs - 1_000);
+    assert.equal(RoomManager.computePhase(room), PHASES.PICKING);
+    assert.equal(room.match.roundWinnerKey, null);
+    assert.equal(room.match.roundWinningWord, null);
+
+    // Cleanup
+    RoomManager.handleLeaveRoom(io, room.code, room, s1.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, s2New.id);
   });
 
   it("discards the Room immediately if both players drop", (t) => {

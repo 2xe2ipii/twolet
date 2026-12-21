@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useGameSocket } from './hooks/useGameSocket';
+import { isActiveMatchPhase } from './types';
 import { useAudio } from './hooks/useAudio';
 import { useToast, ToastContainer } from './components/ui/Toast';
 import { SoundPanel } from './components/ui/SoundPanel';
@@ -58,11 +59,7 @@ export default function App() {
   const [globalInput, setGlobalInput] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const inActiveMatch =
-    state.phase === 'PRE' ||
-    state.phase === 'PICKING' ||
-    state.phase === 'RACING' ||
-    state.phase === 'ROUND_RESULT';
+  const inActiveMatch = isActiveMatchPhase(state.phase);
   const isLeaveConfirmOpen = showLeaveConfirm && inActiveMatch;
 
   // Focus management

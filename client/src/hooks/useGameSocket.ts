@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { socket } from '../socketClient';
 import confetti from 'canvas-confetti';
+import { isActiveMatchPhase } from '../types';
 import type {
   GameState,
   LogEntry,
@@ -144,13 +145,7 @@ export function useGameSocket(
     const { roomCode, phase } = stateRef.current;
     if (!roomCode) return;
 
-    const inActiveMatch =
-      phase === 'PRE' ||
-      phase === 'PICKING' ||
-      phase === 'RACING' ||
-      phase === 'ROUND_RESULT';
-
-    if (inActiveMatch) {
+    if (isActiveMatchPhase(phase)) {
       localStorage.removeItem('wr_session');
       socket.emit('leave_room', { roomCode });
       return;
@@ -291,6 +286,8 @@ export function useGameSocket(
         pickEndsAt: s.pickEndsAt,
         roundEndsAt: s.roundEndsAt,
         resultEndsAt: s.resultEndsAt,
+        roundResult:
+          s.phase === 'ROUND_RESULT' ? (s.roundResult ?? null) : null,
         activeLetters: s.letters || [],
         ...(s.lockedLetter !== undefined ? { lockedLetter: s.lockedLetter } : {}),
         rematchStatus: s.rematch

@@ -1,6 +1,15 @@
 export type GamePhase = 'LOBBY' | 'PRE' | 'PICKING' | 'RACING' | 'ROUND_RESULT' | 'GAME_OVER';
 export type GameMode = '1v1' | 'ROYALE';
 
+export function isActiveMatchPhase(phase: GamePhase): boolean {
+  return (
+    phase === 'PRE' ||
+    phase === 'PICKING' ||
+    phase === 'RACING' ||
+    phase === 'ROUND_RESULT'
+  );
+}
+
 export interface RoyalePlayer {
   id: string;
   name: string;
