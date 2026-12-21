@@ -356,7 +356,12 @@ function allActiveFinished(players) {
 function handleRoyaleAttempt(match, action, now) {
   if (match.phase !== MATCH_PHASES.RACE) return noOp(match);
   const player = match.players.find((p) => p.key === action.playerKey);
-  if (!player || !player.connected || player.forfeited || player.finishedRound) {
+  if (
+    !player ||
+    !player.connected ||
+    player.forfeited ||
+    player.finishedRound
+  ) {
     return noOp(match);
   }
 
@@ -576,7 +581,9 @@ function handleDrop(match, action, now) {
     players,
   };
 
-  const opponent = players.find((p) => p.key !== action.playerKey && p.connected);
+  const opponent = players.find(
+    (p) => p.key !== action.playerKey && p.connected
+  );
   const messages = opponent
     ? [
         {

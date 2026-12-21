@@ -749,7 +749,13 @@ const handleDisconnect = (io, code, room, socketId) => {
   // Active Match -> pause via Match module instead of separate disconnect timer
   if (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER) {
     const playerKey = role === "p1" ? room.p1Key : room.p2Key;
-    dispatchMatchAction(io, code, room, { type: "Drop", playerKey }, Date.now());
+    dispatchMatchAction(
+      io,
+      code,
+      room,
+      { type: "Drop", playerKey },
+      Date.now()
+    );
     return;
   }
 

@@ -609,11 +609,7 @@ describe("Match (Duel)", () => {
   it("ignores unknown players on Leave and ignores all actions after Match Over", () => {
     const { match: mRace, effects: raceEffects } = startDuelRace("S", "E");
 
-    const unknown = act(
-      mRace,
-      { type: "Leave", playerKey: "stranger" },
-      5000
-    );
+    const unknown = act(mRace, { type: "Leave", playerKey: "stranger" }, 5000);
     assert.equal(unknown.match.phase, MATCH_PHASES.RACE);
     assert.equal(unknown.effects.wakeAt, raceEffects.wakeAt);
     assert.deepEqual(unknown.effects.messages, []);
@@ -1703,7 +1699,11 @@ describe("Match (Royale)", () => {
     ]);
 
     // Alice cannot Rejoin or Attempt after leaving
-    const rejoin = act(left.match, { type: "Rejoin", playerKey: "alice" }, 5500);
+    const rejoin = act(
+      left.match,
+      { type: "Rejoin", playerKey: "alice" },
+      5500
+    );
     assert.deepEqual(rejoin.effects.messages, []);
     const attempt = act(
       rejoin.match,
@@ -1724,14 +1724,26 @@ describe("Match (Royale)", () => {
 
     // Case 1: Alice & Bob finish, Cara Leaves (forfeited), Dan Drops -> all remaining connected players (Alice, Bob) have finished -> Round ends early
     const { match: m1 } = startRoyaleRace("S", "E", fourPlayers, settings);
-    const a1 = act(m1, { type: "Attempt", playerKey: "alice", word: "sale" }, 4000);
-    const b1 = act(a1.match, { type: "Attempt", playerKey: "bob", word: "same" }, 4500);
+    const a1 = act(
+      m1,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      4000
+    );
+    const b1 = act(
+      a1.match,
+      { type: "Attempt", playerKey: "bob", word: "same" },
+      4500
+    );
     const cLeft = act(b1.match, { type: "Leave", playerKey: "cara" }, 5000);
     assert.equal(cLeft.match.phase, MATCH_PHASES.RACE); // Dan still connected & unfinished
 
     const danDropAt = 6000;
     const dDropEndsAt = danDropAt + settings.roundResultMs;
-    const dDrop = act(cLeft.match, { type: "Drop", playerKey: "dan" }, danDropAt);
+    const dDrop = act(
+      cLeft.match,
+      { type: "Drop", playerKey: "dan" },
+      danDropAt
+    );
     assert.equal(dDrop.match.phase, MATCH_PHASES.ROUND_RESULT);
     assert.equal(dDrop.effects.wakeAt, dDropEndsAt);
     assert.deepEqual(dDrop.effects.messages, [
@@ -1750,10 +1762,22 @@ describe("Match (Royale)", () => {
 
     // Case 2: Alice & Bob finish, Cara Leaves (still 2 left: Alice & Bob) -> Round ends early on Leave
     const { match: m2 } = startRoyaleRace("S", "E", threePlayers(), settings);
-    const a2 = act(m2, { type: "Attempt", playerKey: "alice", word: "sale" }, 4000);
-    const b2 = act(a2.match, { type: "Attempt", playerKey: "bob", word: "same" }, 4500);
+    const a2 = act(
+      m2,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      4000
+    );
+    const b2 = act(
+      a2.match,
+      { type: "Attempt", playerKey: "bob", word: "same" },
+      4500
+    );
     const caraLeaveAt = 5000;
-    const cLeave = act(b2.match, { type: "Leave", playerKey: "cara" }, caraLeaveAt);
+    const cLeave = act(
+      b2.match,
+      { type: "Leave", playerKey: "cara" },
+      caraLeaveAt
+    );
     assert.equal(cLeave.match.phase, MATCH_PHASES.ROUND_RESULT);
     assert.equal(cLeave.effects.wakeAt, caraLeaveAt + settings.roundResultMs);
     assert.equal(cLeave.effects.messages[0].type, "MatchOver");
@@ -1768,7 +1792,11 @@ describe("Match (Royale)", () => {
 
     // Scenario A: 3 players -> Alice scores 10 and Leaves (carries on) -> Bob Leaves -> Match Over with Scores as they stand
     const { match: m1 } = startRoyaleRace("S", "E", threePlayers(), settings);
-    const a1 = act(m1, { type: "Attempt", playerKey: "alice", word: "sale" }, 4000);
+    const a1 = act(
+      m1,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      4000
+    );
     const aLeft = act(a1.match, { type: "Leave", playerKey: "alice" }, 5000);
     assert.equal(aLeft.match.phase, MATCH_PHASES.RACE);
 
@@ -1807,16 +1835,16 @@ describe("Match (Royale)", () => {
     assert.equal(bDrop.effects.wakeAt, 6000 + REJOIN_GRACE_MS);
 
     // Subcase B1: Bob rejoins within grace -> Match continues
-    const bRejoin = act(bDrop.match, { type: "Rejoin", playerKey: "bob" }, 10000);
+    const bRejoin = act(
+      bDrop.match,
+      { type: "Rejoin", playerKey: "bob" },
+      10000
+    );
     assert.equal(bRejoin.match.phase, MATCH_PHASES.RACE);
     assert.equal(bRejoin.effects.wakeAt, raceEndsAt);
 
     // Subcase B2: Bob's grace expires -> only Cara left -> Match Over with Scores as they stand
-    const bExpired = act(
-      bDrop.match,
-      { type: "Wake" },
-      6000 + REJOIN_GRACE_MS
-    );
+    const bExpired = act(bDrop.match, { type: "Wake" }, 6000 + REJOIN_GRACE_MS);
     assert.equal(bExpired.match.phase, MATCH_PHASES.MATCH_OVER);
     assert.equal(bExpired.effects.wakeAt, null);
     assert.deepEqual(bExpired.effects.messages, [

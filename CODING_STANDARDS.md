@@ -1,6 +1,6 @@
 # Coding Standards
 
-Judgement-call rules enforced during `/code-review`. Mechanical checks (formatting, types, tests) live in pre-commit hooks and CI.
+Judgement-call rules enforced during `/code-review`. Mechanical checks (formatting, ESLint including `react-hooks/set-state-in-effect`, types, tests) live in `npm run check`, pre-commit hooks, and CI.
 
 ## Domain vocabulary
 
@@ -8,10 +8,10 @@ Use `GLOSSARY.md` terms in all new modules, tests, types, and local variables (`
 
 Keep legacy wire names (`1v1`, `pre_game`, `round_start`, etc.) strictly at the socket/protocol boundary until the client protocol is reworked.
 
+## Match module boundary
+
+All Match rules (phase transitions, scoring, leaderboard ordering, grace expiry, and forfeit conditions) live in `server/src/match.js`. `server/src/roomManager.js` and `server/src/socket.js` only translate wire messages into Match actions, manage the single wake timer per Room, and deliver returned effects.
+
 ## Single source of truth for game numbers
 
-Define every number that shapes a Match only in `server/src/matchSettings.js` defaults, and every server-wide timing window (`REJOIN_GRACE_MS`, `MATCH_OFFER_WINDOW_MS`) only in `server/src/constants.js`. Read these values from the Match's settings (on server and client) rather than repeating literals.
-
-## React state derivation
-
-Derive display values (timers, progress ratios, counts) during render from props, state, and clock ticks rather than mirroring props or deadlines into extra state via `useEffect`.
+Define every number that shapes a Match only in `server/src/matchSettings.js` defaults, and every server-wide timing window (`REJOIN_GRACE_MS`, `MATCH_OFFER_WINDOW_MS`) only in `server/src/constants.js`. Read these values from the Match's settings (on server, client, and in tests) rather than repeating literals.

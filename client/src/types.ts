@@ -1,12 +1,13 @@
-export type GamePhase = 'LOBBY' | 'PRE' | 'PICKING' | 'RACING' | 'ROUND_RESULT' | 'GAME_OVER';
-export type GameMode = '1v1' | 'ROYALE';
+export type GamePhase =
+  "LOBBY" | "PRE" | "PICKING" | "RACING" | "ROUND_RESULT" | "GAME_OVER";
+export type GameMode = "1v1" | "ROYALE";
 
 export function isActiveMatchPhase(phase: GamePhase): boolean {
   return (
-    phase === 'PRE' ||
-    phase === 'PICKING' ||
-    phase === 'RACING' ||
-    phase === 'ROUND_RESULT'
+    phase === "PRE" ||
+    phase === "PICKING" ||
+    phase === "RACING" ||
+    phase === "ROUND_RESULT"
   );
 }
 
@@ -69,12 +70,12 @@ export interface PendingMatch {
 export interface LogEntry {
   id: number;
   text: string;
-  by: 'me' | 'opp' | 'p1' | 'p2';
+  by: "me" | "opp" | "p1" | "p2";
   isError: boolean;
 }
 
 export interface RoundResultData {
-  winnerRole?: 'p1' | 'p2' | null;
+  winnerRole?: "p1" | "p2" | null;
   winnerName?: string | null;
   word?: string | null;
 }
@@ -83,9 +84,9 @@ export interface GameState {
   phase: GamePhase;
   roomCode: string;
   playerKey: string;
-  myRole: 'p1' | 'p2' | null;
+  myRole: "p1" | "p2" | null;
   mode: GameMode;
-  
+
   // 1v1 Specific
   names: Names;
   scores: Scores;
@@ -110,7 +111,7 @@ export interface GameState {
   lockedLetter: string | null;
   battleLog: LogEntry[];
   matchWord: string;
-  matchWinnerRole: 'p1' | 'p2' | null;
+  matchWinnerRole: "p1" | "p2" | null;
   matchForfeit: boolean;
   matchPaused: boolean;
   pausedRemainingMs: number | null;

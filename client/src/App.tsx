@@ -1,34 +1,39 @@
-import { useState, useEffect, useRef } from 'react';
-import { useGameSocket } from './hooks/useGameSocket';
-import { isActiveMatchPhase } from './types';
-import { useAudio } from './hooks/useAudio';
-import { useToast, ToastContainer } from './components/ui/Toast';
-import { SoundPanel } from './components/ui/SoundPanel';
-import { GameHUD } from './components/game/GameHUD';
-import { Lobby } from './components/game/Lobby';
-import { Picking } from './components/game/Picking';
-import { Racing } from './components/game/Racing';
-import { RoundResult } from './components/game/RoundResult';
-import { GameOver } from './components/game/GameOver';
-import { Moon, Sun } from 'lucide-react';
+import { useState, useEffect, useRef } from "react";
+import { useGameSocket } from "./hooks/useGameSocket";
+import { isActiveMatchPhase } from "./types";
+import { useAudio } from "./hooks/useAudio";
+import { ToastContainer } from "./components/ui/Toast";
+import { useToast } from "./hooks/useToast";
+import { SoundPanel } from "./components/ui/SoundPanel";
+import { GameHUD } from "./components/game/GameHUD";
+import { Lobby } from "./components/game/Lobby";
+import { Picking } from "./components/game/Picking";
+import { Racing } from "./components/game/Racing";
+import { RoundResult } from "./components/game/RoundResult";
+import { GameOver } from "./components/game/GameOver";
+import { Moon, Sun } from "lucide-react";
 
 export default function App() {
-  const [theme, setTheme] = useState(() => localStorage.getItem('wr_theme') || 'dark');
+  const [theme, setTheme] = useState(
+    () => localStorage.getItem("wr_theme") || "dark"
+  );
 
   useEffect(() => {
     const root = window.document.documentElement;
-    root.classList.remove('light', 'dark');
+    root.classList.remove("light", "dark");
     root.classList.add(theme);
-    localStorage.setItem('wr_theme', theme);
+    localStorage.setItem("wr_theme", theme);
   }, [theme]);
 
   const toggleTheme = () => {
-    setTheme(prev => prev === 'dark' ? 'light' : 'dark');
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
 
-  const [playerName, setPlayerName] = useState(() => localStorage.getItem('wr_name') || '');
+  const [playerName, setPlayerName] = useState(
+    () => localStorage.getItem("wr_name") || ""
+  );
   useEffect(() => {
-    if (playerName) localStorage.setItem('wr_name', playerName);
+    if (playerName) localStorage.setItem("wr_name", playerName);
   }, [playerName]);
 
   const { playSfx, armAudio, ...audioProps } = useAudio();
@@ -56,22 +61,32 @@ export default function App() {
 
   const [showSound, setShowSound] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
-  const [globalInput, setGlobalInput] = useState('');
+  const [inputState, setInputState] = useState<{
+    phase: typeof state.phase;
+    text: string;
+  }>({
+    phase: state.phase,
+    text: "",
+  });
   const inputRef = useRef<HTMLInputElement>(null);
+
+  const globalInput = inputState.phase === state.phase ? inputState.text : "";
+  const setGlobalInput = (text: string) =>
+    setInputState({ phase: state.phase, text });
 
   const inActiveMatch = isActiveMatchPhase(state.phase);
   const isLeaveConfirmOpen = showLeaveConfirm && inActiveMatch;
 
   // Focus management
   useEffect(() => {
-    const activePhases = ['PRE', 'PICKING', 'RACING'] as const;
     const needsKeyboard =
-      activePhases.includes(state.phase as any) &&
+      (state.phase === "PRE" ||
+        state.phase === "PICKING" ||
+        state.phase === "RACING") &&
       !isLeaveConfirmOpen &&
       !state.matchPaused;
 
     if (needsKeyboard) {
-      setGlobalInput('');
       const t = setTimeout(() => inputRef.current?.focus(), 10);
       const i = setInterval(() => {
         if (document.activeElement !== inputRef.current) {
@@ -89,22 +104,22 @@ export default function App() {
 
   const wrap = (fn: () => void) => {
     armAudio();
-    playSfx('click');
+    playSfx("click");
     fn();
   };
 
   const handleGlobalChange = (val: string) => {
     if (state.matchPaused) return;
-    if (state.phase === 'PICKING') {
+    if (state.phase === "PICKING") {
       const char = val.slice(-1).toUpperCase();
       if (/^[A-Z]$/.test(char)) {
         wrap(() => submitLetter(char));
-        setGlobalInput('');
+        setGlobalInput("");
         return;
       }
     }
 
-    if (state.phase === 'RACING') {
+    if (state.phase === "RACING") {
       const next = val.toUpperCase();
       setGlobalInput(next);
       sendTyping(next.length > 0);
@@ -114,15 +129,15 @@ export default function App() {
   const handleGlobalSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (state.matchPaused) return;
-    if (state.phase === 'RACING' && globalInput.trim()) {
+    if (state.phase === "RACING" && globalInput.trim()) {
       wrap(() => submitWord(globalInput.trim()));
-      setGlobalInput('');
+      setGlobalInput("");
     }
   };
 
   const ensureFocus = () => {
     if (isLeaveConfirmOpen || state.matchPaused) return;
-    if (['PRE', 'PICKING', 'RACING'].includes(state.phase)) {
+    if (["PRE", "PICKING", "RACING"].includes(state.phase)) {
       inputRef.current?.focus();
     }
   };
@@ -142,23 +157,30 @@ export default function App() {
 
   const requireName = () => {
     if (!playerName.trim()) {
-      alert('Enter name');
+      alert("Enter name");
       return false;
     }
     return true;
   };
 
   return (
-    <div onClick={ensureFocus} className="fixed inset-0 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-sans overflow-hidden flex flex-col transition-colors duration-300">
+    <div
+      onClick={ensureFocus}
+      className="fixed inset-0 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-sans overflow-hidden flex flex-col transition-colors duration-300"
+    >
       <ToastContainer toasts={toasts} />
-      
+
       {/* Theme Toggle - Hidden during game */}
-      {state.phase === 'LOBBY' && (
-        <button 
+      {state.phase === "LOBBY" && (
+        <button
           onClick={toggleTheme}
           className="fixed top-4 right-4 z-[100] p-2 rounded-full bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 shadow-sm hover:scale-105 transition"
         >
-          {theme === 'dark' ? <Sun size={20} className="text-amber-400" /> : <Moon size={20} className="text-slate-600" />}
+          {theme === "dark" ? (
+            <Sun size={20} className="text-amber-400" />
+          ) : (
+            <Moon size={20} className="text-slate-600" />
+          )}
         </button>
       )}
 
@@ -174,19 +196,25 @@ export default function App() {
           autoCorrect="off"
           autoCapitalize="characters"
           spellCheck="false"
-          style={{ fontSize: '16px' }}
+          style={{ fontSize: "16px" }}
           // --- FIX: Force Focus on Blur during game ---
           onBlur={() => {
-             const activePhases = ['PRE', 'PICKING', 'RACING'];
-             if (activePhases.includes(state.phase) && !isLeaveConfirmOpen && !state.matchPaused) {
-                setTimeout(() => inputRef.current?.focus(), 0);
-             }
+            const activePhases = ["PRE", "PICKING", "RACING"];
+            if (
+              activePhases.includes(state.phase) &&
+              !isLeaveConfirmOpen &&
+              !state.matchPaused
+            ) {
+              setTimeout(() => inputRef.current?.focus(), 0);
+            }
           }}
         />
         <button type="submit" />
       </form>
 
-      {showSound && <SoundPanel onClose={() => setShowSound(false)} {...audioProps} />}
+      {showSound && (
+        <SoundPanel onClose={() => setShowSound(false)} {...audioProps} />
+      )}
 
       {isLeaveConfirmOpen && (
         <div
@@ -219,7 +247,7 @@ export default function App() {
         </div>
       )}
 
-      {state.phase !== 'LOBBY' && (
+      {state.phase !== "LOBBY" && (
         <div className="shrink-0 z-[110] w-full bg-white/80 dark:bg-slate-950/80 backdrop-blur-md border-b border-slate-200 dark:border-white/5 transition-colors">
           <GameHUD
             state={state}
@@ -244,7 +272,7 @@ export default function App() {
       )}
 
       <div className="flex-1 relative w-full flex flex-col justify-start min-h-0">
-        {state.phase === 'LOBBY' && (
+        {state.phase === "LOBBY" && (
           <div className="h-full overflow-y-auto w-full pt-10">
             <Lobby
               playerName={playerName}
@@ -252,7 +280,9 @@ export default function App() {
               state={state}
               onCreate={() => requireName() && wrap(createRoom)}
               createRoyaleRoom={() => requireName() && wrap(createRoyaleRoom)}
-              onJoin={(code) => requireName() && !!code && wrap(() => joinRoom(code))}
+              onJoin={(code) =>
+                requireName() && !!code && wrap(() => joinRoom(code))
+              }
               onJoinRoyale={() => requireName() && wrap(() => joinRoyale())}
               onQueue={() => requireName() && wrap(joinQueue)}
               onLeaveQueue={() => wrap(leaveQueue)}
@@ -264,7 +294,7 @@ export default function App() {
                 wrap(async () => {
                   if (!state.roomCode) return;
                   await navigator.clipboard.writeText(state.roomCode);
-                  addToast('Code Copied');
+                  addToast("Code Copied");
                 })
               }
               onLeaveRoom={() => wrap(leaveRoom)}
@@ -272,11 +302,15 @@ export default function App() {
           </div>
         )}
 
-        {(state.phase === 'PRE' || state.phase === 'PICKING') && <Picking state={state} />}
+        {(state.phase === "PRE" || state.phase === "PICKING") && (
+          <Picking state={state} />
+        )}
 
-        {state.phase === 'RACING' && <Racing state={state} currentInput={globalInput} />}
+        {state.phase === "RACING" && (
+          <Racing state={state} currentInput={globalInput} />
+        )}
 
-        {state.phase === 'GAME_OVER' && (
+        {state.phase === "GAME_OVER" && (
           <div className="h-full overflow-y-auto w-full pt-10">
             <GameOver
               state={state}
@@ -287,7 +321,7 @@ export default function App() {
         )}
       </div>
 
-      {state.phase === 'ROUND_RESULT' && <RoundResult state={state} />}
+      {state.phase === "ROUND_RESULT" && <RoundResult state={state} />}
     </div>
   );
 }

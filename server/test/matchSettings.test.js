@@ -53,20 +53,37 @@ describe("buildMatchSettings", () => {
   });
 
   it("falls back to default Royale Rounds for invalid override values", () => {
-    assert.equal(buildMatchSettings(MODES.ROYALE, { rounds: undefined }).rounds, 10);
+    assert.equal(
+      buildMatchSettings(MODES.ROYALE, { rounds: undefined }).rounds,
+      10
+    );
     assert.equal(buildMatchSettings(MODES.ROYALE, { rounds: null }).rounds, 10);
     assert.equal(buildMatchSettings(MODES.ROYALE, { rounds: NaN }).rounds, 10);
-    assert.equal(buildMatchSettings(MODES.ROYALE, { rounds: "abc" }).rounds, 10);
-    assert.equal(buildMatchSettings(MODES.ROYALE, { rounds: Infinity }).rounds, 10);
+    assert.equal(
+      buildMatchSettings(MODES.ROYALE, { rounds: "abc" }).rounds,
+      10
+    );
+    assert.equal(
+      buildMatchSettings(MODES.ROYALE, { rounds: Infinity }).rounds,
+      10
+    );
   });
 
   it("ignores non-Rounds overrides and ignores Rounds override in Duel", () => {
-    const duel = buildMatchSettings(MODES.DUEL, { rounds: 15, scoreToWin: 99, raceMs: 1000 });
+    const duel = buildMatchSettings(MODES.DUEL, {
+      rounds: 15,
+      scoreToWin: 99,
+      raceMs: 1000,
+    });
     assert.equal(duel.rounds, null);
     assert.equal(duel.scoreToWin, 10);
     assert.equal(duel.raceMs, 20000);
 
-    const royale = buildMatchSettings(MODES.ROYALE, { rounds: 20, raceMs: 1000, minAnswerLength: 99 });
+    const royale = buildMatchSettings(MODES.ROYALE, {
+      rounds: 20,
+      raceMs: 1000,
+      minAnswerLength: 99,
+    });
     assert.equal(royale.rounds, 20);
     assert.equal(royale.raceMs, 20000);
     assert.equal(royale.minAnswerLength, 4);

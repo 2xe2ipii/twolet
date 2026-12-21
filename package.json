@@ -5,8 +5,11 @@
     "test": "npm --prefix server test",
     "typecheck": "npm --prefix client run typecheck",
     "build": "npm --prefix client run build",
-    "lint": "npm --prefix client run lint",
-    "check": "npm run test && npm run typecheck",
+    "lint:client": "npm --prefix client run lint",
+    "lint:server": "./client/node_modules/.bin/eslint -c server/eslint.config.mjs server/src server/test",
+    "lint": "npm run lint:client && npm run lint:server",
+    "format:check": "prettier --check \"server/**/*.{js,json}\" \"client/src/**/*.{ts,tsx}\" \"*.{md,json}\"",
+    "check": "npm run test && npm run typecheck && npm run lint",
     "prepare": "husky"
   },
   "devDependencies": {

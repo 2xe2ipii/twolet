@@ -199,7 +199,10 @@ describe("Duel Drop and Rejoin pause (RoomManager)", () => {
       .find((e) => e.event === "sync_state");
     assert.ok(s2Sync, "expected sync_state for rejoining player");
     assert.equal(s2Sync.payload.phase, PHASES.ROUND_RESULT);
-    assert.equal(s2Sync.payload.resultEndsAt, rejoinNow + (roundResultMs - 1_000));
+    assert.equal(
+      s2Sync.payload.resultEndsAt,
+      rejoinNow + (roundResultMs - 1_000)
+    );
     assert.deepEqual(s2Sync.payload.roundResult, {
       winnerRole: "p1",
       word: "scale",

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { socket } from '../../socketClient'; // <--- Updated import path
+import { useEffect, useState } from "react";
+import { socket } from "../../socketClient"; // <--- Updated import path
 
 interface FloatingWord {
   id: number;
@@ -12,10 +12,10 @@ export const FloatingFeedback = () => {
   const [words, setWords] = useState<FloatingWord[]>([]);
 
   useEffect(() => {
-    const handleAttempt = (data: { text: string, playerId: string }) => {
+    const handleAttempt = (data: { text: string; playerId: string }) => {
       const isMe = data.playerId === socket.id;
       const id = Date.now();
-      
+
       // Randomize X position (20% to 80%)
       const randomX = Math.floor(Math.random() * 60) + 20;
 
@@ -24,19 +24,21 @@ export const FloatingFeedback = () => {
         text: data.text,
         x: randomX,
         // Red for me, Orange for opponent
-        color: isMe ? 'text-red-400' : 'text-orange-400', 
+        color: isMe ? "text-red-400" : "text-orange-400",
       };
 
-      setWords(prev => [...prev, newWord]);
+      setWords((prev) => [...prev, newWord]);
 
       // Cleanup after animation
       setTimeout(() => {
-        setWords(prev => prev.filter(w => w.id !== id));
+        setWords((prev) => prev.filter((w) => w.id !== id));
       }, 1500);
     };
 
-    socket.on('attempt_failed', handleAttempt);
-    return () => { socket.off('attempt_failed', handleAttempt); };
+    socket.on("attempt_failed", handleAttempt);
+    return () => {
+      socket.off("attempt_failed", handleAttempt);
+    };
   }, []);
 
   return (
