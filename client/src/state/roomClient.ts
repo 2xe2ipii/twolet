@@ -200,7 +200,8 @@ export type ServerWireEvent =
       type: "royale_submission";
       payload: {
         playerId: string;
-        word: string;
+        /** Present only for the player who submitted it. */
+        word?: string;
         points: number;
         basePoints?: number;
         lengthBonus?: number;
@@ -1000,7 +1001,7 @@ export function applyServerEvent(
           : ` (+${data.points})`;
       const entry: LogEntry = {
         id: makeEntryId(ctx),
-        text: `${name}: ${data.word.toUpperCase()}${breakdown}`,
+        text: `${name}: ${data.word?.toUpperCase() ?? "Finished"}${breakdown}`,
         by: "p1",
         isError: false,
       };

@@ -1093,6 +1093,9 @@ function isPlayerForfeited(match, playerKey) {
 function getMatchSnapshot(match) {
   if (!match) return null;
   const phase = match.phase;
+  // Royale Answers stay secret until the Race ends, so nobody can copy one.
+  const hideRoundWords =
+    match.mode === MATCH_MODES.ROYALE && phase === MATCH_PHASES.RACE;
   return {
     mode: match.mode,
     phase,
@@ -1129,7 +1132,7 @@ function getMatchSnapshot(match) {
       roundPoints: p.roundPoints ?? 0,
       roundBasePoints: p.roundBasePoints ?? 0,
       roundLengthBonus: p.roundLengthBonus ?? 0,
-      roundWord: p.roundWord ?? null,
+      roundWord: hideRoundWords ? null : (p.roundWord ?? null),
     })),
   };
 }

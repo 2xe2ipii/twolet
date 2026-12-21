@@ -190,6 +190,13 @@ const computePhase = (room) => {
 const isMatchActive = (room) =>
   Boolean(getMatchSnapshot(room?.match)?.isActive);
 
+// Match Settings are fixed only while a Match is active. After Match Over the
+// Host is configuring the next Match, so the Room's own settings apply.
+const currentSettings = (room) => {
+  const snap = getMatchSnapshot(room.match);
+  return snap?.isActive ? snap.settings : room.settings;
+};
+
 // -------------------- Host & Broadcast Helpers --------------------
 
 const getNextHost = (room) => {
@@ -257,7 +264,7 @@ const serializeClaimedWords = (room, claimedWords) =>
 const buildRoomStatePayload = (room) => {
   const snap = getMatchSnapshot(room.match);
   const phase = computePhase(room);
-  const activeSettings = snap ? snap.settings : room.settings;
+  const activeSettings = currentSettings(room);
 
   return {
     code: room.code,
@@ -309,7 +316,7 @@ const buildSyncStatePayload = (room, player) => {
   const myMatchPlayer = snap
     ? snap.players.find((p) => p.key === player.key)
     : null;
-  const activeSettings = snap ? snap.settings : room.settings;
+  const activeSettings = currentSettings(room);
 
   return {
     code: room.code,
@@ -718,16 +725,25 @@ const emitRoyaleMessage = (io, code, room, msg) => {
         playerId: socketIdOfKey(room, msg.payload.playerKey),
       });
       break;
-    case "Finish":
-      target.emit("royale_submission", {
+    case "Finish": {
+      const payload = {
         playerId: socketIdOfKey(room, msg.payload.playerKey),
         points: msg.payload.points,
         basePoints: msg.payload.basePoints,
         lengthBonus: msg.payload.lengthBonus,
         rank: msg.payload.rank,
-        word: msg.payload.word,
-      });
+      };
+      // Only the finisher gets their word back; others see it at Round Result.
+      for (const p of getConnectedPlayers(room)) {
+        io.to(p.id).emit(
+          "royale_submission",
+          p.key === msg.payload.playerKey
+            ? { ...payload, word: msg.payload.word }
+            : payload
+        );
+      }
       break;
+    }
     case "RoundResult":
       target.emit("round_result", {
         winnerName: msg.payload.winnerName,
@@ -1356,7 +1372,6 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
   socket.join(room.code);
   transferHostIfNeeded(io, room);
 
-  const matchSnap = getMatchSnapshot(room.match);
   socket.emit("rejoined_room", {
     code: room.code,
     mode: room.mode,
@@ -1364,7 +1379,7 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
     playerKey: player.key,
     hostKey: room.hostKey,
     hostId: room.hostId,
-    settings: matchSnap ? matchSnap.settings : room.settings,
+    settings: currentSettings(room),
     isQuickMatch: room.isQuickMatch,
   });
 

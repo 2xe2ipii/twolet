@@ -156,6 +156,49 @@ describe("roomClient: Room Lobby, Return to Lobby, and Host updates", () => {
     assert.equal(state.selfForfeited, false);
   });
 
+  it("keeps the Host able to configure Match Settings after returning to the Lobby", () => {
+    let { state } = joinDuelRoom();
+    state = applyServerEvent(state, { type: "match_over", payload: {} }).state;
+    const settings = {
+      scoreToWin: 15,
+      minAnswerLength: 4,
+      rounds: null,
+      minPlayers: 2,
+      maxPlayers: 2,
+      pointsTable: null,
+      pointsAfterTable: null,
+      countdownMs: 3000,
+      pickMs: 5000,
+      raceMs: 25000,
+      roundResultMs: 3000,
+    };
+    state = applyServerEvent(state, {
+      type: "room_state",
+      payload: {
+        phase: "GAME_OVER",
+        settings,
+        players: [makePlayer({ isHost: true, inLobby: true })],
+      },
+    }).state;
+
+    assert.equal(state.phase, "LOBBY");
+    assert.equal(isHostPlayer(state), true);
+    assert.deepEqual(state.matchSettings, settings);
+    assert.deepEqual(
+      applyPlayerAction(state, {
+        type: "updateRoomSettings",
+        settings: { raceMs: 30000 },
+      }).effects,
+      [
+        {
+          type: "emit",
+          event: "update_room_settings",
+          payload: { roomCode: "ABCD", settings: { raceMs: 30000 } },
+        },
+      ]
+    );
+  });
+
   it("updates host flags across roomPlayers on host_update", () => {
     let { state } = joinDuelRoom();
     state = applyServerEvent(state, {
@@ -348,6 +391,29 @@ describe("roomClient: Royale unified roomPlayers and Rejoin hydration", () => {
     assert.equal(state.matchPaused, false);
     assert.equal(state.pausedRemainingMs, null);
     assert.equal(state.roundEndsAt, 99000);
+  });
+
+  it("logs another player's royale_submission without a word, and my own with it", () => {
+    let { state } = joinDuelRoom("p1", GAME_MODES.ROYALE);
+    state = {
+      ...state,
+      roomPlayers: [
+        makePlayer(),
+        makePlayer({ id: "sock-2", key: "k2", name: "Bob" }),
+      ],
+    };
+    state = applyServerEvent(state, {
+      type: "royale_submission",
+      payload: { playerId: "sock-2", points: 10 },
+    }).state;
+    state = applyServerEvent(state, {
+      type: "royale_submission",
+      payload: { playerId: "sock-1", points: 8, word: "scale" },
+    }).state;
+    assert.deepEqual(
+      state.battleLog.map((e) => e.text),
+      ["Bob: Finished (+10)", "Alice: SCALE (+8)"]
+    );
   });
 });
 

@@ -309,4 +309,62 @@ describe("Per-player Return to Lobby and Ready toggle gating Host start (#12)", 
     RoomManager.handleLeaveRoom(io, room.code, room, sHostNew.id);
     RoomManager.handleLeaveRoom(io, room.code, room, sGuestNew.id);
   });
+
+  for (const mode of [MODES.DUEL, MODES.DUEL_BLITZ, MODES.ROYALE]) {
+    it(`broadcasts the Host's new Match Settings after Match Over (${mode})`, (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+      const { io, makeSocket, eventsBySocket } = createFakeIo();
+      const sHost = makeSocket("sock-host");
+      const sGuest = makeSocket("sock-guest");
+      const sThird = makeSocket("sock-third");
+
+      const room = RoomManager.createHostRoom(io, sHost, {
+        mode,
+        name: "Alice",
+      });
+      RoomManager.joinRoomByCode(io, sGuest, room.code, "Bob");
+      const hostKey = room.players[0].key;
+      readyAll(io, room);
+      assert.equal(RoomManager.startMatch(io, room.code, room, sHost.id), true);
+
+      // End the Match early by Forfeit, then fill the seat again
+      RoomManager.handleLeaveRoom(io, room.code, room, sGuest.id);
+      assert.equal(RoomManager.computePhase(room), PHASES.GAME_OVER);
+      RoomManager.returnToLobby(io, room.code, room, sHost.id);
+      RoomManager.joinRoomByCode(io, sThird, room.code, "Cara");
+
+      const raceMs = room.settings.raceMs + 5000;
+      const minAnswerLength = room.settings.minAnswerLength + 1;
+      for (const settings of [{ raceMs }, { minAnswerLength }]) {
+        assert.equal(
+          RoomManager.updateRoomSettings(io, room.code, room, sHost.id, {
+            settings,
+          }),
+          true
+        );
+      }
+
+      for (const s of [sHost, sThird]) {
+        const { payload } = eventsBySocket
+          .get(s.id)
+          .findLast((e) => e.event === "room_state");
+        assert.equal(payload.settings.raceMs, raceMs);
+        assert.equal(payload.settings.minAnswerLength, minAnswerLength);
+      }
+
+      // Rejoin from the Lobby reports the new settings too
+      RoomManager.handleDisconnect(io, room.code, room, sHost.id);
+      const sHost2 = makeSocket("sock-host-2");
+      RoomManager.handleRejoin(io, sHost2, room.code, room, hostKey);
+      for (const name of ["rejoined_room", "sync_state"]) {
+        const { payload } = eventsBySocket
+          .get(sHost2.id)
+          .find((e) => e.event === name);
+        assert.equal(payload.settings.raceMs, raceMs, name);
+      }
+
+      RoomManager.handleLeaveRoom(io, room.code, room, sHost2.id);
+      RoomManager.handleLeaveRoom(io, room.code, room, sThird.id);
+    });
+  }
 });
