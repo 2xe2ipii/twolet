@@ -2,6 +2,16 @@ export type GamePhase =
   "LOBBY" | "PRE" | "PICKING" | "RACING" | "ROUND_RESULT" | "GAME_OVER";
 export type GameMode = "1v1" | "DUEL_BLITZ" | "ROYALE";
 
+export const GAME_MODES = {
+  DUEL_SPRINT: "1v1",
+  DUEL_BLITZ: "DUEL_BLITZ",
+  ROYALE: "ROYALE",
+} as const satisfies Record<string, GameMode>;
+
+export function isDuelMode(mode: GameMode): boolean {
+  return mode !== GAME_MODES.ROYALE;
+}
+
 export interface ClaimedWord {
   word: string;
   playerKey?: string;
@@ -18,7 +28,7 @@ export function isActiveMatchPhase(phase: GamePhase): boolean {
   );
 }
 
-export interface RoyalePlayer {
+export interface RoomPlayer {
   id: string | null;
   key?: string;
   name: string;
@@ -35,7 +45,7 @@ export interface RoyalePlayer {
   roundWord?: string | null;
 }
 
-export type RoomPlayer = RoyalePlayer;
+export type RoyalePlayer = RoomPlayer;
 
 export interface Toast {
   id: number;
@@ -75,6 +85,23 @@ export interface MatchSettings {
   raceMs: number;
   roundResultMs: number;
 }
+
+export interface SettingRange {
+  min: number;
+  max: number;
+}
+
+export interface MatchSettingsLimits {
+  minAnswerLength: SettingRange;
+  scoreToWin: SettingRange;
+  rounds: SettingRange;
+  countdownMs: SettingRange;
+  pickMs: SettingRange;
+  raceMs: SettingRange;
+  roundResultMs: SettingRange;
+}
+
+export type MaxPlayersByMode = Partial<Record<GameMode, number>>;
 
 export interface PendingMatch {
   matchId: string;
@@ -120,12 +147,14 @@ export interface GameState {
   pendingMatch: PendingMatch | null;
 
   // Royale Specific
-  royalePlayers: RoyalePlayer[];
+  royalePlayers: RoomPlayer[];
   currentRound: number;
   totalRounds: number;
 
   // Shared / Game Logic
   matchSettings: MatchSettings | null;
+  settingsLimits: MatchSettingsLimits | null;
+  maxPlayersByMode: MaxPlayersByMode | null;
   preEndsAt: number | null;
   pickEndsAt: number | null;
   roundEndsAt: number | null;
@@ -142,4 +171,16 @@ export interface GameState {
   matchPaused: boolean;
   pausedRemainingMs: number | null;
   roundResult: RoundResultData | null;
+}
+
+export function getDuelPerspective(
+  state: Pick<GameState, "myRole" | "scores" | "names">
+) {
+  const isP1 = state.myRole === "p1";
+  return {
+    isP1,
+    myScore: isP1 ? state.scores.p1 : state.scores.p2,
+    oppScore: isP1 ? state.scores.p2 : state.scores.p1,
+    oppName: isP1 ? state.names.p2 : state.names.p1,
+  };
 }

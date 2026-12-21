@@ -20,20 +20,8 @@ module.exports = (io) => {
 
     // Create a unified Host-owned Room (Duel Sprint, Duel Blitz, or Royale)
     socket.on("create_room", (payload = {}) => {
-      const modeRaw = String(payload?.mode || "")
-        .trim()
-        .toUpperCase();
-      const mode =
-        modeRaw === "ROYALE"
-          ? MODES.ROYALE
-          : modeRaw === "DUEL_BLITZ" ||
-              modeRaw === "DUELBLITZ" ||
-              modeRaw === "BLITZ"
-            ? MODES.DUEL_BLITZ
-            : MODES.DUEL;
-
       RoomManager.createHostRoom(io, socket, {
-        mode,
+        mode: payload?.mode,
         name: payload?.name,
       });
     });
@@ -56,7 +44,7 @@ module.exports = (io) => {
       RoomManager.handleRejoin(io, socket, code, room, playerKey);
     });
 
-    // 1v1 queue matchmaking
+    // Quick Match queue
     socket.on("join_queue", () => {
       RoomManager.joinQueue(io, socket);
     });

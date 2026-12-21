@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getDuelPerspective } from "../../types";
 import type { GameState } from "../../types";
 import { FloatingFeedback } from "./FloatingFeedback";
 
@@ -26,7 +27,7 @@ export function Racing({
   }, []);
 
   const isBlitz = state.mode === "DUEL_BLITZ";
-  const oppName = state.myRole === "p1" ? state.names.p2 : state.names.p1;
+  const { oppName } = getDuelPerspective(state);
 
   const clouds: CloudLog[] =
     state.mode === "ROYALE"
@@ -61,15 +62,18 @@ export function Racing({
       : 0;
   const ratio = raceMs ? Math.max(0, Math.min(1, remaining / raceMs)) : 0;
 
-  const minAnswerLength = state.matchSettings?.minAnswerLength ?? 3;
+  const minAnswerLength = state.matchSettings?.minAnswerLength;
   const typedLength = currentInput.trim().length;
-  const meetsMinLength = typedLength >= minAnswerLength;
-  const potentialDuelPoints = meetsMinLength
-    ? 1 + (typedLength - minAnswerLength)
-    : 0;
-  const potentialLengthBonus = meetsMinLength
-    ? typedLength - minAnswerLength
-    : 0;
+  const meetsMinLength =
+    minAnswerLength != null && typedLength >= minAnswerLength;
+  const potentialDuelPoints =
+    minAnswerLength != null && meetsMinLength
+      ? 1 + (typedLength - minAnswerLength)
+      : 0;
+  const potentialLengthBonus =
+    minAnswerLength != null && meetsMinLength
+      ? typedLength - minAnswerLength
+      : 0;
 
   const activePlayers =
     state.mode === "ROYALE"
@@ -192,17 +196,17 @@ export function Racing({
                   .replace(/\s*\(Already claimed\)$/i, "")
                   .toUpperCase()}
               </span>
-            ) : meetsMinLength ? (
+            ) : minAnswerLength != null && meetsMinLength ? (
               <span className="text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 tabular-nums">
                 {state.mode === "ROYALE"
                   ? `Length bonus: +${potentialLengthBonus}`
                   : `+${potentialDuelPoints} ${potentialDuelPoints === 1 ? "PT" : "PTS"}`}
               </span>
-            ) : (
+            ) : minAnswerLength != null ? (
               <span className="text-xs font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">
                 Min {minAnswerLength} letters
               </span>
-            )}
+            ) : null}
           </div>
         </div>
 

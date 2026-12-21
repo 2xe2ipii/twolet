@@ -1,5 +1,32 @@
 const { REJOIN_GRACE_MS } = require("./constants");
 const { randomLetter: defaultRandomLetter, validateMove } = require("./utils");
+const { MATCH_SETTINGS_LIMITS } = require("./matchSettings");
+
+const MIN_ANSWER_LENGTH_FLOOR = MATCH_SETTINGS_LIMITS.minAnswerLength.min;
+
+function effectiveMinAnswerLength(minAnswerLength) {
+  return Math.max(
+    MIN_ANSWER_LENGTH_FLOOR,
+    minAnswerLength || MIN_ANSWER_LENGTH_FLOOR
+  );
+}
+
+function calculateDuelPoints(wordLength, minAnswerLength) {
+  return 1 + (wordLength - effectiveMinAnswerLength(minAnswerLength));
+}
+
+function hasMatchForfeit(match) {
+  return match.players.some((p) => p.forfeited);
+}
+
+function renameMatchPlayer(match, playerKey, name) {
+  return {
+    ...match,
+    players: match.players.map((p) =>
+      p.key === playerKey ? { ...p, name } : p
+    ),
+  };
+}
 
 const MATCH_MODES = Object.freeze({
   DUEL: "Duel",
@@ -277,7 +304,8 @@ function enterMatchOver(
   winnerKey,
   winningWord,
   forfeitBy = null,
-  points = null
+  points = null,
+  { draw = false, extraPayload = {} } = {}
 ) {
   const next = {
     ...match,
@@ -292,7 +320,7 @@ function enterMatchOver(
     winner: winnerKey,
     winningWord,
     winningPoints: points,
-    draw: false,
+    draw,
     players: match.players.map((p) =>
       p.graceEndsAt != null ? { ...p, graceEndsAt: null } : p
     ),
@@ -302,7 +330,8 @@ function enterMatchOver(
     winningWord,
     points,
     scores: scoresByKey(next.players),
-    draw: false,
+    draw,
+    ...extraPayload,
   };
   if (forfeitBy !== null) {
     payload.forfeit = true;
@@ -446,7 +475,9 @@ function handleRoyaleAttempt(match, action, now) {
 
   const rankIndex = match.roundFinishes.length;
   const { pointsTable, pointsAfterTable } = match.settings;
-  const minAnswerLength = Math.max(3, match.settings.minAnswerLength || 3);
+  const minAnswerLength = effectiveMinAnswerLength(
+    match.settings.minAnswerLength
+  );
   const basePoints =
     rankIndex < pointsTable.length ? pointsTable[rankIndex] : pointsAfterTable;
   const lengthBonus = cleanWord.length - minAnswerLength;
@@ -562,45 +593,10 @@ function finishBlitzRound(match, now) {
     const draw = p1 && p2 ? p1.score === p2.score : false;
     const winnerKey =
       draw || !p1 || !p2 ? null : p1.score > p2.score ? p1.key : p2.key;
-    const next = {
-      ...match,
-      phase: MATCH_PHASES.MATCH_OVER,
-      phaseEndsAt: null,
-      paused: false,
-      pausedRemainingMs: null,
-      letterPair: [],
-      roundWinnerKey: null,
-      roundWinningWord: null,
-      roundWinnerPoints: null,
-      winner: winnerKey,
-      winningWord: null,
-      winningPoints: null,
+    return enterMatchOver(match, winnerKey, null, null, null, {
       draw,
-      players: match.players.map((p) =>
-        p.graceEndsAt != null ? { ...p, graceEndsAt: null } : p
-      ),
-    };
-    return {
-      match: next,
-      effects: {
-        messages: [
-          {
-            to: "all",
-            type: "MatchOver",
-            payload: {
-              winnerKey,
-              winningWord: null,
-              points: null,
-              scores,
-              draw,
-              claimedWords: next.claimedWords,
-              round: next.round,
-            },
-          },
-        ],
-        wakeAt: null,
-      },
-    };
+      extraPayload: { claimedWords: match.claimedWords, round: match.round },
+    });
   }
 
   const endsAt = now + match.settings.roundResultMs;
@@ -686,8 +682,10 @@ function handleBlitzAttempt(match, action) {
     };
   }
 
-  const minAnswerLength = Math.max(3, match.settings.minAnswerLength || 3);
-  const points = 1 + (cleanWord.length - minAnswerLength);
+  const points = calculateDuelPoints(
+    cleanWord.length,
+    match.settings.minAnswerLength
+  );
   const claimedWords = [
     ...match.claimedWords,
     { word: cleanWord, playerKey: action.playerKey, points },
@@ -760,8 +758,10 @@ function handleAttempt(match, action, now) {
     };
   }
 
-  const minAnswerLength = Math.max(3, match.settings.minAnswerLength || 3);
-  const points = 1 + (cleanWord.length - minAnswerLength);
+  const points = calculateDuelPoints(
+    cleanWord.length,
+    match.settings.minAnswerLength
+  );
 
   let winnerScore = 0;
   const players = match.players.map((p) => {
@@ -1090,4 +1090,7 @@ module.exports = {
   MATCH_PHASES,
   createMatch,
   act,
+  calculateDuelPoints,
+  hasMatchForfeit,
+  renameMatchPlayer,
 };

@@ -1,6 +1,10 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { MODES, PHASES } = require("../src/constants");
+const {
+  DEFAULT_MATCH_SETTINGS,
+  MATCH_SETTINGS_LIMITS,
+} = require("../src/matchSettings");
 const RoomManager = require("../src/roomManager");
 const { createFakeIo } = require("./helpers/fakeIo");
 
@@ -35,7 +39,10 @@ describe("Unified Room, Host privileges, Match Settings, and 2-player Duel cap",
     assert.equal("p2Ready" in duelRoom, false);
     assert.equal("p1DisconnectTimeoutId" in duelRoom, false);
     assert.equal("p2DisconnectTimeoutId" in duelRoom, false);
-    assert.equal(duelRoom.settings.maxPlayers, 2);
+    assert.equal(
+      duelRoom.settings.maxPlayers,
+      DEFAULT_MATCH_SETTINGS[MODES.DUEL].maxPlayers
+    );
 
     const duelRoomState = eventsBySocket
       .get(sHostDuel.id)
@@ -43,6 +50,15 @@ describe("Unified Room, Host privileges, Match Settings, and 2-player Duel cap",
     assert.ok(duelRoomState, "expected room_state on Duel creation");
     assert.equal(duelRoomState.payload.hostKey, duelRoom.hostKey);
     assert.equal(duelRoomState.payload.mode, MODES.DUEL);
+    assert.deepEqual(
+      duelRoomState.payload.settingsLimits,
+      MATCH_SETTINGS_LIMITS
+    );
+    assert.deepEqual(duelRoomState.payload.maxPlayersByMode, {
+      [MODES.DUEL]: DEFAULT_MATCH_SETTINGS[MODES.DUEL].maxPlayers,
+      [MODES.DUEL_BLITZ]: DEFAULT_MATCH_SETTINGS[MODES.DUEL_BLITZ].maxPlayers,
+      [MODES.ROYALE]: DEFAULT_MATCH_SETTINGS[MODES.ROYALE].maxPlayers,
+    });
 
     const sHostRoyale = makeSocket("sock-royale-host");
     const royaleRoom = RoomManager.createHostRoom(io, sHostRoyale, {
@@ -52,7 +68,10 @@ describe("Unified Room, Host privileges, Match Settings, and 2-player Duel cap",
     assert.equal(royaleRoom.isQuickMatch, false);
     assert.equal(royaleRoom.mode, MODES.ROYALE);
     assert.equal(royaleRoom.hostId, sHostRoyale.id);
-    assert.equal(royaleRoom.settings.maxPlayers, 10);
+    assert.equal(
+      royaleRoom.settings.maxPlayers,
+      DEFAULT_MATCH_SETTINGS[MODES.ROYALE].maxPlayers
+    );
 
     RoomManager.handleLeaveRoom(io, duelRoom.code, duelRoom, sHostDuel.id);
     RoomManager.handleLeaveRoom(
@@ -85,20 +104,29 @@ describe("Unified Room, Host privileges, Match Settings, and 2-player Duel cap",
       sHost.id,
       {
         settings: {
-          minAnswerLength: 1, // floor 3
-          scoreToWin: 999, // max 100
-          countdownMs: 500, // min 1000
-          pickMs: 99999, // max 30000
+          minAnswerLength: MATCH_SETTINGS_LIMITS.minAnswerLength.min - 2,
+          scoreToWin: MATCH_SETTINGS_LIMITS.scoreToWin.max + 500,
+          countdownMs: MATCH_SETTINGS_LIMITS.countdownMs.min - 500,
+          pickMs: MATCH_SETTINGS_LIMITS.pickMs.max + 50000,
           raceMs: 45000,
           roundResultMs: 5000,
         },
       }
     );
     assert.equal(updated, true);
-    assert.equal(room.settings.minAnswerLength, 3);
-    assert.equal(room.settings.scoreToWin, 100);
-    assert.equal(room.settings.countdownMs, 1000);
-    assert.equal(room.settings.pickMs, 30000);
+    assert.equal(
+      room.settings.minAnswerLength,
+      MATCH_SETTINGS_LIMITS.minAnswerLength.min
+    );
+    assert.equal(
+      room.settings.scoreToWin,
+      MATCH_SETTINGS_LIMITS.scoreToWin.max
+    );
+    assert.equal(
+      room.settings.countdownMs,
+      MATCH_SETTINGS_LIMITS.countdownMs.min
+    );
+    assert.equal(room.settings.pickMs, MATCH_SETTINGS_LIMITS.pickMs.max);
     assert.equal(room.settings.raceMs, 45000);
     assert.equal(room.settings.roundResultMs, 5000);
 
@@ -107,9 +135,15 @@ describe("Unified Room, Host privileges, Match Settings, and 2-player Duel cap",
         .get(s.id)
         .find((e) => e.event === "room_state");
       assert.ok(evt, `expected room_state broadcast for ${s.id}`);
-      assert.equal(evt.payload.settings.scoreToWin, 100);
+      assert.equal(
+        evt.payload.settings.scoreToWin,
+        MATCH_SETTINGS_LIMITS.scoreToWin.max
+      );
       assert.equal(evt.payload.settings.raceMs, 45000);
-      assert.equal(evt.payload.settings.minAnswerLength, 3);
+      assert.equal(
+        evt.payload.settings.minAnswerLength,
+        MATCH_SETTINGS_LIMITS.minAnswerLength.min
+      );
     }
 
     // Switch to Royale with custom rounds
@@ -135,7 +169,10 @@ describe("Unified Room, Host privileges, Match Settings, and 2-player Duel cap",
       settings: { rounds: NaN, raceMs: "fast" },
     });
     assert.equal(room.settings.rounds, 12);
-    assert.equal(room.settings.raceMs, 20000);
+    assert.equal(
+      room.settings.raceMs,
+      DEFAULT_MATCH_SETTINGS[MODES.ROYALE].raceMs
+    );
 
     RoomManager.handleLeaveRoom(io, room.code, room, sHost.id);
     RoomManager.handleLeaveRoom(io, room.code, room, sGuest.id);
@@ -165,7 +202,10 @@ describe("Unified Room, Host privileges, Match Settings, and 2-player Duel cap",
     );
     assert.equal(okUpdate, false);
     assert.equal(room.mode, MODES.DUEL);
-    assert.equal(room.settings.minAnswerLength, 3);
+    assert.equal(
+      room.settings.minAnswerLength,
+      DEFAULT_MATCH_SETTINGS[MODES.DUEL].minAnswerLength
+    );
     assert.ok(
       eventsBySocket.get(sGuest.id).some((e) => e.event === "error_message")
     );
@@ -238,7 +278,10 @@ describe("Unified Room, Host privileges, Match Settings, and 2-player Duel cap",
     );
     assert.equal(okAfterLeave, true);
     assert.equal(royaleRoom.mode, MODES.DUEL);
-    assert.equal(royaleRoom.settings.maxPlayers, 2);
+    assert.equal(
+      royaleRoom.settings.maxPlayers,
+      DEFAULT_MATCH_SETTINGS[MODES.DUEL].maxPlayers
+    );
 
     RoomManager.handleLeaveRoom(io, duelRoom.code, duelRoom, s1.id);
     RoomManager.handleLeaveRoom(io, duelRoom.code, duelRoom, s2.id);
@@ -333,6 +376,12 @@ describe("Unified Room, Host privileges, Match Settings, and 2-player Duel cap",
     assert.equal(rSync.payload.settings.rounds, 7);
     assert.equal(rSync.payload.settings.minAnswerLength, 4);
     assert.equal(rSync.payload.roomPlayers.length, 2);
+    assert.deepEqual(rSync.payload.settingsLimits, MATCH_SETTINGS_LIMITS);
+    assert.deepEqual(rSync.payload.maxPlayersByMode, {
+      [MODES.DUEL]: DEFAULT_MATCH_SETTINGS[MODES.DUEL].maxPlayers,
+      [MODES.DUEL_BLITZ]: DEFAULT_MATCH_SETTINGS[MODES.DUEL_BLITZ].maxPlayers,
+      [MODES.ROYALE]: DEFAULT_MATCH_SETTINGS[MODES.ROYALE].maxPlayers,
+    });
 
     RoomManager.handleLeaveRoom(io, rRoom.code, rRoom, rHost.id);
     RoomManager.handleLeaveRoom(io, rRoom.code, rRoom, rGuestNew.id);

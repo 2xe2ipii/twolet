@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { socket } from "../socketClient";
 import confetti from "canvas-confetti";
-import { isActiveMatchPhase } from "../types";
+import { GAME_MODES, isActiveMatchPhase, isDuelMode } from "../types";
 import type {
   ClaimedWord,
   GameMode,
   GameState,
   LogEntry,
   MatchSettings,
+  MatchSettingsLimits,
+  MaxPlayersByMode,
   Names,
   PendingMatch,
   RematchStatus,
@@ -22,14 +24,12 @@ const normalizeWireMode = (mode?: string): GameMode => {
   const upper = String(mode || "")
     .trim()
     .toUpperCase();
-  if (upper === "ROYALE") return "ROYALE";
+  if (upper === "ROYALE") return GAME_MODES.ROYALE;
   if (upper === "DUEL_BLITZ" || upper === "DUELBLITZ" || upper === "BLITZ") {
-    return "DUEL_BLITZ";
+    return GAME_MODES.DUEL_BLITZ;
   }
-  return "1v1";
+  return GAME_MODES.DUEL_SPRINT;
 };
-
-const isDuelMode = (mode: GameMode) => mode === "1v1" || mode === "DUEL_BLITZ";
 
 export function useGameSocket(
   playerName: string,
@@ -65,9 +65,11 @@ export function useGameSocket(
     rematchStatus: null,
     pendingMatch: null,
     matchSettings: null,
+    settingsLimits: null,
+    maxPlayersByMode: null,
 
     // Unified Room State
-    mode: "1v1",
+    mode: GAME_MODES.DUEL_SPRINT,
     isQuickMatch: false,
     hostKey: null,
     hostId: null,
@@ -123,9 +125,11 @@ export function useGameSocket(
       rematchStatus: null,
       pendingMatch: null,
       matchSettings: null,
+      settingsLimits: null,
+      maxPlayersByMode: null,
 
       // Unified Room Reset
-      mode: "1v1",
+      mode: GAME_MODES.DUEL_SPRINT,
       isQuickMatch: false,
       hostKey: null,
       hostId: null,
@@ -144,13 +148,13 @@ export function useGameSocket(
 
   const createRoom = () =>
     socket.emit("create_room", {
-      mode: "1v1",
+      mode: GAME_MODES.DUEL_SPRINT,
       name: cleanName(playerNameRef.current),
     });
 
   const createRoyaleRoom = () =>
     socket.emit("create_room", {
-      mode: "ROYALE",
+      mode: GAME_MODES.ROYALE,
       name: cleanName(playerNameRef.current),
     });
 
@@ -381,6 +385,8 @@ export function useGameSocket(
       hostId?: string | null;
       phase?: GameState["phase"];
       settings?: GameState["matchSettings"];
+      settingsLimits?: MatchSettingsLimits | null;
+      maxPlayersByMode?: MaxPlayersByMode | null;
       players?: RoomPlayer[];
       round?: number;
       totalRounds?: number;
@@ -455,6 +461,12 @@ export function useGameSocket(
         ...(data.settings !== undefined
           ? { matchSettings: data.settings }
           : {}),
+        ...(data.settingsLimits !== undefined
+          ? { settingsLimits: data.settingsLimits }
+          : {}),
+        ...(data.maxPlayersByMode !== undefined
+          ? { maxPlayersByMode: data.maxPlayersByMode }
+          : {}),
         roomPlayers: nextPlayers,
         royalePlayers: nextPlayers,
         ...(isDuel
@@ -517,6 +529,8 @@ export function useGameSocket(
         role?: "p1" | "p2" | null;
         phase: GameState["phase"];
         settings?: GameState["matchSettings"];
+        settingsLimits?: MatchSettingsLimits | null;
+        maxPlayersByMode?: MaxPlayersByMode | null;
         roomPlayers?: RoomPlayer[];
         round?: number;
         totalRounds?: number;
@@ -551,6 +565,12 @@ export function useGameSocket(
           ...(s.role !== undefined ? { myRole: s.role } : {}),
           phase: s.phase,
           ...(s.settings !== undefined ? { matchSettings: s.settings } : {}),
+          ...(s.settingsLimits !== undefined
+            ? { settingsLimits: s.settingsLimits }
+            : {}),
+          ...(s.maxPlayersByMode !== undefined
+            ? { maxPlayersByMode: s.maxPlayersByMode }
+            : {}),
           ...(s.roomPlayers
             ? { roomPlayers: s.roomPlayers, royalePlayers: s.roomPlayers }
             : {}),

@@ -11,16 +11,33 @@ const {
 const {
   buildMatchSettings,
   DEFAULT_MATCH_SETTINGS,
+  MATCH_SETTINGS_LIMITS,
   QUICK_MATCH_SETTINGS,
 } = require("./matchSettings");
 
-const { MATCH_MODES, MATCH_PHASES, createMatch, act } = require("./match");
+const MAX_PLAYERS_BY_MODE = Object.freeze(
+  Object.fromEntries(
+    Object.entries(DEFAULT_MATCH_SETTINGS).map(([mode, defaults]) => [
+      mode,
+      defaults.maxPlayers,
+    ])
+  )
+);
+
+const {
+  MATCH_MODES,
+  MATCH_PHASES,
+  createMatch,
+  act,
+  hasMatchForfeit,
+  renameMatchPlayer,
+} = require("./match");
 
 const { randId, generateRoomCode } = require("./utils");
 
 const rooms = Object.create(null);
-const pendingMatches = Object.create(null); // 1v1 queue matches waiting for accept
-let queue = []; // FIFO 1v1 matchmaking queue
+const matchOffers = Object.create(null); // Quick Match Offers waiting for both accepts
+let queue = []; // FIFO Quick Match queue
 
 // -------------------- Internal Helpers --------------------
 
@@ -246,6 +263,8 @@ const buildRoomStatePayload = (room) => {
     hostKey: room.hostKey,
     hostId: room.hostId,
     settings: activeSettings,
+    settingsLimits: MATCH_SETTINGS_LIMITS,
+    maxPlayersByMode: MAX_PLAYERS_BY_MODE,
     players: serializePlayers(room),
     round: m ? m.round : 0,
     totalRounds: activeSettings.rounds ?? 0,
@@ -295,6 +314,8 @@ const buildSyncStatePayload = (room, player) => {
     role,
     phase,
     settings: activeSettings,
+    settingsLimits: MATCH_SETTINGS_LIMITS,
+    maxPlayersByMode: MAX_PLAYERS_BY_MODE,
     roomPlayers: serializePlayers(room),
     round: m ? m.round : 0,
     totalRounds: activeSettings.rounds ?? 0,
@@ -310,7 +331,7 @@ const buildSyncStatePayload = (room, player) => {
         }),
     matchOver: phase === PHASES.GAME_OVER,
     winnerRole: isDuel && m && m.winner ? roleOfKey(room, m.winner) : null,
-    forfeit: m ? m.players.some((p) => p.forfeited) : false,
+    forfeit: m ? hasMatchForfeit(m) : false,
     winningWord: m ? m.winningWord || "" : "",
     winningPoints: m ? m.winningPoints : null,
     draw: Boolean(m && m.draw),
@@ -950,16 +971,27 @@ const startRoyaleGame = (io, code, room, requesterId = null, config = {}) => {
 
 // -------------------- Player Actions --------------------
 
+// Quick Match skips the Lobby, so clients send their names during Countdown.
+const isQuickMatchCountdown = (room) =>
+  room.isQuickMatch && room.match?.phase === MATCH_PHASES.COUNTDOWN;
+
 const setPlayerName = (io, room, playerKey, name) => {
-  if (!room || (room.match && room.match.phase !== MATCH_PHASES.MATCH_OVER)) {
-    return;
-  }
+  if (!room) return;
+  const namesLocked =
+    room.match &&
+    room.match.phase !== MATCH_PHASES.MATCH_OVER &&
+    !isQuickMatchCountdown(room);
+  if (namesLocked) return;
   const clean = cleanPlayerName(name);
   if (!clean) return;
   const p = getPlayerByKey(room, playerKey);
   if (!p) return;
 
   p.name = clean;
+  if (isQuickMatchCountdown(room)) {
+    room.match = renameMatchPlayer(room.match, playerKey, clean);
+    io.to(room.code).emit("names_update", duelNames(room));
+  }
   broadcastRoomState(io, room);
 };
 
@@ -1092,7 +1124,7 @@ const handleRematchRequest = (
 
   if (!isDuelMode(room.mode)) return false;
   if (!room.match || room.match.phase !== MATCH_PHASES.MATCH_OVER) return false;
-  if (room.match.players.some((p) => p.forfeited)) return false;
+  if (hasMatchForfeit(room.match)) return false;
 
   const connected = getConnectedPlayers(room);
   if (connected.length < room.settings.minPlayers) return false;
@@ -1120,36 +1152,6 @@ const handleRematchRequest = (
   }
   return true;
 };
-
-// Reset Room to Lobby (Host only — retained for Royale until #12 replaces with return_to_lobby)
-const resetRoomToLobby = (io, _code, room, socketId) => {
-  if (!room) return false;
-  if (room.isQuickMatch) {
-    if (socketId) {
-      io.to(socketId).emit(
-        "error_message",
-        "Return to Lobby is not available in Quick Match"
-      );
-    }
-    return false;
-  }
-  if (room.hostId !== socketId) return false;
-
-  clearAllTimers(room);
-  room.match = null;
-  room.players = room.players.filter((p) => p.connected);
-  room.players.forEach((p) => {
-    p.ready = false;
-    p.rematchRequested = false;
-    p.inLobby = true;
-  });
-
-  transferHostIfNeeded(io, room);
-  broadcastRoomState(io, room);
-  return true;
-};
-
-const resetRoyaleToLobby = resetRoomToLobby;
 
 // -------------------- Leave / Disconnect / Rejoin --------------------
 
@@ -1372,7 +1374,7 @@ const joinQueue = (io, socket) => {
   if (queue.length >= DEFAULT_MATCH_SETTINGS[MODES.DUEL].minPlayers) {
     const s1 = queue.shift();
     const s2 = queue.shift();
-    createPendingMatch(io, s1, s2);
+    createMatchOffer(io, s1, s2);
   }
 };
 
@@ -1380,11 +1382,11 @@ const leaveQueue = (socketId) => {
   queue = queue.filter((s) => s.id !== socketId);
 };
 
-const createPendingMatch = (io, s1, s2) => {
+const createMatchOffer = (io, s1, s2) => {
   const matchId = "m_" + randId(10);
   const expiresAt = Date.now() + MATCH_OFFER_WINDOW_MS;
 
-  pendingMatches[matchId] = {
+  matchOffers[matchId] = {
     id: matchId,
     p1: s1,
     p2: s2,
@@ -1409,7 +1411,7 @@ const createPendingMatch = (io, s1, s2) => {
 };
 
 const handleAcceptMatch = (io, socket, matchId) => {
-  const m = pendingMatches[matchId];
+  const m = matchOffers[matchId];
   if (!m) return;
 
   if (m.p1.id === socket.id) m.p1Accepted = true;
@@ -1430,12 +1432,12 @@ const handleAcceptMatch = (io, socket, matchId) => {
   if (m.p1Accepted && m.p2Accepted) {
     clearTimeout(m.timer);
     finalizeMatch(io, m);
-    delete pendingMatches[matchId];
+    delete matchOffers[matchId];
   }
 };
 
 const handleDeclineMatch = (io, socket, matchId) => {
-  const m = pendingMatches[matchId];
+  const m = matchOffers[matchId];
   if (!m) return;
 
   clearTimeout(m.timer);
@@ -1449,17 +1451,17 @@ const handleDeclineMatch = (io, socket, matchId) => {
     reason: declinedByP1 ? "Opponent declined" : "You declined",
   });
 
-  delete pendingMatches[matchId];
+  delete matchOffers[matchId];
 };
 
 const handleMatchTimeout = (io, matchId) => {
-  const m = pendingMatches[matchId];
+  const m = matchOffers[matchId];
   if (!m) return;
 
   m.p1.emit("match_cancelled", { reason: "Match timed out" });
   m.p2.emit("match_cancelled", { reason: "Match timed out" });
 
-  delete pendingMatches[matchId];
+  delete matchOffers[matchId];
 };
 
 const finalizeMatch = (io, m) => {
@@ -1514,7 +1516,7 @@ const finalizeMatch = (io, m) => {
 
 module.exports = {
   rooms,
-  pendingMatches,
+  matchOffers,
 
   // room
   getRoom,
@@ -1551,7 +1553,6 @@ module.exports = {
   handleDisconnect,
   handleRejoin,
   handleLeaveRoom,
-  resetRoomToLobby,
 
   // Royale compatibility aliases
   createRoyaleRoom,
@@ -1559,5 +1560,4 @@ module.exports = {
   startRoyaleGame,
   handleRoyaleRejoin,
   joinRoyaleByCode,
-  resetRoyaleToLobby,
 };

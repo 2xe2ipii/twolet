@@ -1,3 +1,4 @@
+import { getDuelPerspective } from "../../types";
 import type { GameState } from "../../types";
 import { Crown, Medal, Scale } from "lucide-react";
 import { socket } from "../../socketClient";
@@ -174,14 +175,11 @@ export function GameOver({
   }
 
   // --- DUEL (SPRINT & BLITZ) MATCH OVER ---
-  const isP1 = state.myRole === "p1";
-  const myScore = isP1 ? state.scores.p1 : state.scores.p2;
-  const oppScore = isP1 ? state.scores.p2 : state.scores.p1;
-  const oppName = isP1 ? state.names.p2 : state.names.p1;
+  const { isP1, myScore, oppScore, oppName } = getDuelPerspective(state);
   const oppPlayer = state.roomPlayers.find(
     (p) => p.key !== state.playerKey && p.id !== socket.id
   );
-  const oppConnected = oppPlayer ? oppPlayer.connected : true;
+  const oppConnected = Boolean(oppPlayer?.connected);
   const meReady = isP1 ? state.rematchStatus?.p1 : state.rematchStatus?.p2;
   const oppReady = isP1 ? state.rematchStatus?.p2 : state.rematchStatus?.p1;
   const isDraw = state.matchDraw && !state.matchForfeit;
