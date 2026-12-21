@@ -218,7 +218,7 @@ describe("Match (Duel)", () => {
 
     const tooShort = act(
       mRace,
-      { type: "Attempt", playerKey: "alice", word: "sale" },
+      { type: "Attempt", playerKey: "alice", word: "se" },
       4000
     );
     assert.equal(tooShort.match.phase, MATCH_PHASES.RACE);
@@ -227,7 +227,7 @@ describe("Match (Duel)", () => {
       {
         to: "all",
         type: "AttemptFailed",
-        payload: { playerKey: "alice", text: "sale", reason: "Min 5 chars" },
+        payload: { playerKey: "alice", text: "se", reason: "Min 3 chars" },
       },
     ]);
 
@@ -260,12 +260,31 @@ describe("Match (Duel)", () => {
     ]);
   });
 
-  it("accepts a valid Answer with the Letter Pair in either order and awards +1 Score", () => {
+  it("enforces a hard floor of 3 letters even if settings specify minAnswerLength below 3", () => {
+    const belowFloor = Object.freeze({ ...duelSettings(), minAnswerLength: 2 });
+    const { match: mRace } = startDuelRace("A", "S", belowFloor);
+
+    const twoLetter = act(
+      mRace,
+      { type: "Attempt", playerKey: "alice", word: "as" },
+      4000
+    );
+    assert.equal(twoLetter.match.phase, MATCH_PHASES.RACE);
+    assert.deepEqual(twoLetter.effects.messages, [
+      {
+        to: "all",
+        type: "AttemptFailed",
+        payload: { playerKey: "alice", text: "as", reason: "Min 3 chars" },
+      },
+    ]);
+  });
+
+  it("accepts a valid Answer with the Letter Pair in either order and awards length-weighted Points", () => {
     const settings = duelSettings();
     const answerAt = 5000;
     const resultEndsAt = answerAt + settings.roundResultMs;
 
-    // Order 1: S -> E ("scale")
+    // Order 1: S -> E ("scale", 5 letters at min 3 -> 1 + (5 - 3) = 3 pts)
     const { match: mRace1 } = startDuelRace("S", "E", settings);
     const won1 = act(
       mRace1,
@@ -276,11 +295,12 @@ describe("Match (Duel)", () => {
     assert.equal(won1.match.phase, MATCH_PHASES.ROUND_RESULT);
     assert.equal(won1.match.roundWinnerKey, "alice");
     assert.equal(won1.match.roundWinningWord, "scale");
+    assert.equal(won1.match.roundWinnerPoints, 3);
     assert.equal(won1.effects.wakeAt, resultEndsAt);
     assert.deepEqual(
       won1.match.players.map((p) => ({ key: p.key, score: p.score })),
       [
-        { key: "alice", score: 1 },
+        { key: "alice", score: 3 },
         { key: "bob", score: 0 },
       ]
     );
@@ -291,13 +311,14 @@ describe("Match (Duel)", () => {
         payload: {
           winnerKey: "alice",
           word: "scale",
-          scores: { alice: 1, bob: 0 },
+          points: 3,
+          scores: { alice: 3, bob: 0 },
           endsAt: resultEndsAt,
         },
       },
     ]);
 
-    // Order 2: E -> S ("eagles")
+    // Order 2: E -> S ("eagles", 6 letters at min 3 -> 1 + (6 - 3) = 4 pts)
     const { match: mRace2 } = startDuelRace("S", "E", settings);
     const won2 = act(
       mRace2,
@@ -308,6 +329,7 @@ describe("Match (Duel)", () => {
     assert.equal(won2.match.phase, MATCH_PHASES.ROUND_RESULT);
     assert.equal(won2.match.roundWinnerKey, "bob");
     assert.equal(won2.match.roundWinningWord, "eagles");
+    assert.equal(won2.match.roundWinnerPoints, 4);
     assert.deepEqual(won2.effects.messages, [
       {
         to: "all",
@@ -315,11 +337,42 @@ describe("Match (Duel)", () => {
         payload: {
           winnerKey: "bob",
           word: "eagles",
-          scores: { alice: 0, bob: 1 },
+          points: 4,
+          scores: { alice: 0, bob: 4 },
           endsAt: resultEndsAt,
         },
       },
     ]);
+  });
+
+  it("scales Duel Sprint Points using 1 + (length - minAnswerLength) across lengths and custom minAnswerLength", () => {
+    const cases = [
+      { word: "see", minAnswerLength: 3, expectedPoints: 1 },
+      { word: "sale", minAnswerLength: 3, expectedPoints: 2 },
+      { word: "scale", minAnswerLength: 3, expectedPoints: 3 },
+      { word: "serene", minAnswerLength: 3, expectedPoints: 4 },
+      { word: "scale", minAnswerLength: 5, expectedPoints: 1 },
+      { word: "serene", minAnswerLength: 5, expectedPoints: 2 },
+    ];
+
+    for (const c of cases) {
+      const settings = Object.freeze({
+        ...duelSettings(),
+        minAnswerLength: c.minAnswerLength,
+      });
+      const { match: mRace } = startDuelRace("S", "E", settings);
+      const res = act(
+        mRace,
+        { type: "Attempt", playerKey: "alice", word: c.word },
+        5000
+      );
+      assert.equal(res.effects.messages[0].type, "RoundResult");
+      assert.equal(res.effects.messages[0].payload.points, c.expectedPoints);
+      assert.equal(
+        res.effects.messages[0].payload.scores.alice,
+        c.expectedPoints
+      );
+    }
   });
 
   it("awards the Round only to the first Answer and ignores later Attempts", () => {
@@ -340,7 +393,7 @@ describe("Match (Duel)", () => {
     assert.deepEqual(
       second.match.players.map((p) => ({ key: p.key, score: p.score })),
       [
-        { key: "alice", score: 1 },
+        { key: "alice", score: 3 },
         { key: "bob", score: 0 },
       ]
     );
@@ -359,6 +412,7 @@ describe("Match (Duel)", () => {
     assert.equal(timedOut.match.phase, MATCH_PHASES.ROUND_RESULT);
     assert.equal(timedOut.match.roundWinnerKey, null);
     assert.equal(timedOut.match.roundWinningWord, null);
+    assert.equal(timedOut.match.roundWinnerPoints, 0);
     assert.equal(timedOut.effects.wakeAt, resultEndsAt);
     assert.deepEqual(timedOut.effects.messages, [
       {
@@ -367,6 +421,7 @@ describe("Match (Duel)", () => {
         payload: {
           winnerKey: null,
           word: null,
+          points: 0,
           scores: { alice: 0, bob: 0 },
           endsAt: resultEndsAt,
         },
@@ -388,6 +443,7 @@ describe("Match (Duel)", () => {
     assert.equal(nextPick.match.phase, MATCH_PHASES.PICK);
     assert.equal(nextPick.match.roundWinnerKey, null);
     assert.equal(nextPick.match.roundWinningWord, null);
+    assert.equal(nextPick.match.roundWinnerPoints, null);
     assert.equal(nextPick.effects.wakeAt, pickEndsAt);
     assert.deepEqual(nextPick.effects.messages, [
       {
@@ -407,10 +463,10 @@ describe("Match (Duel)", () => {
   });
 
   it("ends the Match when a player reaches scoreToWin and clears wakeAt", () => {
-    const settings = Object.freeze({ ...duelSettings(), scoreToWin: 2 });
+    const settings = Object.freeze({ ...duelSettings(), scoreToWin: 5 });
     const { match: r1Race } = startDuelRace("S", "E", settings);
 
-    // Round 1: alice scores 1
+    // Round 1: alice scores 3 ("scale", 5 letters at min 3) -> 3/5
     const r1 = act(
       r1Race,
       { type: "Attempt", playerKey: "alice", word: "scale" },
@@ -418,7 +474,7 @@ describe("Match (Duel)", () => {
     );
     assert.equal(r1.match.phase, MATCH_PHASES.ROUND_RESULT);
 
-    // Round 2: Pick -> Race -> alice scores 2 -> Match Over
+    // Round 2: Pick -> Race -> alice scores 3 ("stone", 5 letters at min 3) -> 6 >= 5 -> Match Over
     const r2Pick = act(r1.match, { type: "Wake" }, r1.effects.wakeAt);
     const p1 = act(
       r2Pick.match,
@@ -439,6 +495,7 @@ describe("Match (Duel)", () => {
     assert.equal(over.match.phase, MATCH_PHASES.MATCH_OVER);
     assert.equal(over.match.winner, "alice");
     assert.equal(over.match.winningWord, "stone");
+    assert.equal(over.match.winningPoints, 3);
     assert.equal(over.effects.wakeAt, null);
     assert.deepEqual(over.effects.messages, [
       {
@@ -447,7 +504,9 @@ describe("Match (Duel)", () => {
         payload: {
           winnerKey: "alice",
           winningWord: "stone",
-          scores: { alice: 2, bob: 0 },
+          points: 3,
+          scores: { alice: 6, bob: 0 },
+          draw: false,
         },
       },
     ]);
@@ -485,7 +544,9 @@ describe("Match (Duel)", () => {
         payload: {
           winnerKey: "bob",
           winningWord: null,
+          points: null,
           scores: { alice: 0, bob: 0 },
+          draw: false,
           forfeit: true,
           forfeitedBy: "alice",
         },
@@ -520,7 +581,9 @@ describe("Match (Duel)", () => {
         payload: {
           winnerKey: "alice",
           winningWord: null,
+          points: null,
           scores: { alice: 0, bob: 0 },
+          draw: false,
           forfeit: true,
           forfeitedBy: "bob",
         },
@@ -547,7 +610,7 @@ describe("Match (Duel)", () => {
       r1Effects.wakeAt + 200
     );
 
-    // Alice is ahead 1-0, but Leaves -> Bob wins by Forfeit
+    // Alice is ahead 3-0, but Leaves -> Bob wins by Forfeit
     const { match: over, effects } = act(
       r2Race,
       { type: "Leave", playerKey: "alice" },
@@ -565,7 +628,9 @@ describe("Match (Duel)", () => {
         payload: {
           winnerKey: "bob",
           winningWord: null,
-          scores: { alice: 1, bob: 0 },
+          points: null,
+          scores: { alice: 3, bob: 0 },
+          draw: false,
           forfeit: true,
           forfeitedBy: "alice",
         },
@@ -598,7 +663,9 @@ describe("Match (Duel)", () => {
         payload: {
           winnerKey: "alice",
           winningWord: null,
-          scores: { alice: 1, bob: 0 },
+          points: null,
+          scores: { alice: 3, bob: 0 },
+          draw: false,
           forfeit: true,
           forfeitedBy: "bob",
         },
@@ -955,7 +1022,9 @@ describe("Match (Duel)", () => {
         payload: {
           winnerKey: "bob",
           winningWord: null,
+          points: null,
           scores: { alice: 0, bob: 0 },
+          draw: false,
           forfeit: true,
           forfeitedBy: "alice",
         },
@@ -990,7 +1059,9 @@ describe("Match (Duel)", () => {
         payload: {
           winnerKey: "alice",
           winningWord: null,
+          points: null,
           scores: { alice: 0, bob: 0 },
+          draw: false,
           forfeit: true,
           forfeitedBy: "bob",
         },
@@ -1091,7 +1162,7 @@ describe("Match (Royale)", () => {
     ]);
   });
 
-  it("awards Points by Finish order from pointsTable, then pointsAfterTable, and sends invalid Attempts only to the player", () => {
+  it("awards Points by Finish order plus length bonus above minAnswerLength, and sends invalid Attempts only to the player", () => {
     const players = [
       { key: "p1", name: "P1" },
       { key: "p2", name: "P2" },
@@ -1104,10 +1175,10 @@ describe("Match (Royale)", () => {
     ];
     let { match } = startRoyaleRace("S", "E", players);
 
-    // Invalid attempt (3 chars < 4) goes only to submitting player
+    // Invalid attempt (2 chars < 3) goes only to submitting player
     const failed = act(
       match,
-      { type: "Attempt", playerKey: "p1", word: "see" },
+      { type: "Attempt", playerKey: "p1", word: "se" },
       4000
     );
     assert.equal(failed.match.phase, MATCH_PHASES.RACE);
@@ -1115,26 +1186,75 @@ describe("Match (Royale)", () => {
       {
         to: "p1",
         type: "AttemptFailed",
-        payload: { playerKey: "p1", text: "see", reason: "Min 4 chars" },
+        payload: { playerKey: "p1", text: "se", reason: "Min 3 chars" },
       },
     ]);
     match = failed.match;
 
     const finishes = [
-      { key: "p1", word: "sale", expectedPoints: 10, expectedRank: 1 },
-      { key: "p2", word: "same", expectedPoints: 8, expectedRank: 2 },
-      { key: "p3", word: "safe", expectedPoints: 6, expectedRank: 3 },
-      { key: "p4", word: "save", expectedPoints: 4, expectedRank: 4 },
-      { key: "p5", word: "sore", expectedPoints: 2, expectedRank: 5 },
-      { key: "p6", word: "some", expectedPoints: 1, expectedRank: 6 },
-      { key: "p7", word: "ears", expectedPoints: 1, expectedRank: 7 },
+      {
+        key: "p1",
+        word: "see",
+        basePoints: 10,
+        lengthBonus: 0,
+        points: 10,
+        rank: 1,
+      },
+      {
+        key: "p2",
+        word: "sale",
+        basePoints: 8,
+        lengthBonus: 1,
+        points: 9,
+        rank: 2,
+      },
+      {
+        key: "p3",
+        word: "scale",
+        basePoints: 6,
+        lengthBonus: 2,
+        points: 8,
+        rank: 3,
+      },
+      {
+        key: "p4",
+        word: "serene",
+        basePoints: 4,
+        lengthBonus: 3,
+        points: 7,
+        rank: 4,
+      },
+      {
+        key: "p5",
+        word: "sore",
+        basePoints: 2,
+        lengthBonus: 1,
+        points: 3,
+        rank: 5,
+      },
+      {
+        key: "p6",
+        word: "sue",
+        basePoints: 1,
+        lengthBonus: 0,
+        points: 1,
+        rank: 6,
+      },
+      {
+        key: "p7",
+        word: "ears",
+        basePoints: 1,
+        lengthBonus: 1,
+        points: 2,
+        rank: 7,
+      },
     ];
 
     for (const f of finishes) {
       const res = act(
         match,
         { type: "Attempt", playerKey: f.key, word: f.word },
-        5000 + f.expectedRank * 100
+        5000 + f.rank * 100
       );
       assert.equal(res.match.phase, MATCH_PHASES.RACE);
       assert.deepEqual(res.effects.messages, [
@@ -1143,8 +1263,10 @@ describe("Match (Royale)", () => {
           type: "Finish",
           payload: {
             playerKey: f.key,
-            points: f.expectedPoints,
-            rank: f.expectedRank,
+            points: f.points,
+            basePoints: f.basePoints,
+            lengthBonus: f.lengthBonus,
+            rank: f.rank,
             word: f.word,
           },
         },
@@ -1157,17 +1279,84 @@ describe("Match (Royale)", () => {
         key: p.key,
         score: p.score,
         roundPoints: p.roundPoints,
+        roundBasePoints: p.roundBasePoints,
+        roundLengthBonus: p.roundLengthBonus,
+        roundWord: p.roundWord,
         finishedRound: p.finishedRound,
       })),
       [
-        { key: "p1", score: 10, roundPoints: 10, finishedRound: true },
-        { key: "p2", score: 8, roundPoints: 8, finishedRound: true },
-        { key: "p3", score: 6, roundPoints: 6, finishedRound: true },
-        { key: "p4", score: 4, roundPoints: 4, finishedRound: true },
-        { key: "p5", score: 2, roundPoints: 2, finishedRound: true },
-        { key: "p6", score: 1, roundPoints: 1, finishedRound: true },
-        { key: "p7", score: 1, roundPoints: 1, finishedRound: true },
-        { key: "p8", score: 0, roundPoints: 0, finishedRound: false },
+        {
+          key: "p1",
+          score: 10,
+          roundPoints: 10,
+          roundBasePoints: 10,
+          roundLengthBonus: 0,
+          roundWord: "see",
+          finishedRound: true,
+        },
+        {
+          key: "p2",
+          score: 9,
+          roundPoints: 9,
+          roundBasePoints: 8,
+          roundLengthBonus: 1,
+          roundWord: "sale",
+          finishedRound: true,
+        },
+        {
+          key: "p3",
+          score: 8,
+          roundPoints: 8,
+          roundBasePoints: 6,
+          roundLengthBonus: 2,
+          roundWord: "scale",
+          finishedRound: true,
+        },
+        {
+          key: "p4",
+          score: 7,
+          roundPoints: 7,
+          roundBasePoints: 4,
+          roundLengthBonus: 3,
+          roundWord: "serene",
+          finishedRound: true,
+        },
+        {
+          key: "p5",
+          score: 3,
+          roundPoints: 3,
+          roundBasePoints: 2,
+          roundLengthBonus: 1,
+          roundWord: "sore",
+          finishedRound: true,
+        },
+        {
+          key: "p6",
+          score: 1,
+          roundPoints: 1,
+          roundBasePoints: 1,
+          roundLengthBonus: 0,
+          roundWord: "sue",
+          finishedRound: true,
+        },
+        {
+          key: "p7",
+          score: 2,
+          roundPoints: 2,
+          roundBasePoints: 1,
+          roundLengthBonus: 1,
+          roundWord: "ears",
+          finishedRound: true,
+        },
+        {
+          key: "p8",
+          score: 0,
+          roundPoints: 0,
+          roundBasePoints: 0,
+          roundLengthBonus: 0,
+          roundWord: null,
+          finishedRound: false,
+        },
       ]
     );
   });
@@ -1188,7 +1377,7 @@ describe("Match (Royale)", () => {
     assert.equal(repeat.match.phase, MATCH_PHASES.RACE);
     assert.deepEqual(repeat.effects.messages, []);
 
-    // Bob's Finish should still be rank 2 (8 points), not rank 3
+    // Bob's Finish should still be rank 2 (8 base + 1 length = 9 points), not rank 3
     const bob = act(
       repeat.match,
       { type: "Attempt", playerKey: "bob", word: "safe" },
@@ -1198,7 +1387,14 @@ describe("Match (Royale)", () => {
       {
         to: "all",
         type: "Finish",
-        payload: { playerKey: "bob", points: 8, rank: 2, word: "safe" },
+        payload: {
+          playerKey: "bob",
+          points: 9,
+          basePoints: 8,
+          lengthBonus: 1,
+          rank: 2,
+          word: "safe",
+        },
       },
     ]);
   });
@@ -1238,7 +1434,14 @@ describe("Match (Royale)", () => {
       {
         to: "all",
         type: "Finish",
-        payload: { playerKey: "cara", points: 6, rank: 3, word: "safe" },
+        payload: {
+          playerKey: "cara",
+          points: 7,
+          basePoints: 6,
+          lengthBonus: 1,
+          rank: 3,
+          word: "safe",
+        },
       },
       {
         to: "all",
@@ -1253,13 +1456,45 @@ describe("Match (Royale)", () => {
       },
     ]);
 
-    // Wake after Round Result starts Round 2 with a fresh Letter Pair
+    // Wake after Round Result starts Round 2 with a fresh Letter Pair and resets per-round fields
     const r2EndsAt = resultEndsAt + settings.raceMs;
     const nextRace = act(f3.match, { type: "Wake" }, resultEndsAt, {
       randomLetter: makeLetters(["C", "T"]),
     });
     assert.equal(nextRace.match.phase, MATCH_PHASES.RACE);
     assert.equal(nextRace.effects.wakeAt, r2EndsAt);
+    assert.deepEqual(
+      nextRace.match.players.map((p) => ({
+        roundPoints: p.roundPoints,
+        roundBasePoints: p.roundBasePoints,
+        roundLengthBonus: p.roundLengthBonus,
+        roundWord: p.roundWord,
+        finishedRound: p.finishedRound,
+      })),
+      [
+        {
+          roundPoints: 0,
+          roundBasePoints: 0,
+          roundLengthBonus: 0,
+          roundWord: null,
+          finishedRound: false,
+        },
+        {
+          roundPoints: 0,
+          roundBasePoints: 0,
+          roundLengthBonus: 0,
+          roundWord: null,
+          finishedRound: false,
+        },
+        {
+          roundPoints: 0,
+          roundBasePoints: 0,
+          roundLengthBonus: 0,
+          roundWord: null,
+          finishedRound: false,
+        },
+      ]
+    );
     assert.deepEqual(nextRace.effects.messages, [
       {
         to: "all",
@@ -1278,7 +1513,14 @@ describe("Match (Royale)", () => {
       {
         to: "all",
         type: "Finish",
-        payload: { playerKey: "alice", points: 10, rank: 1, word: "coat" },
+        payload: {
+          playerKey: "alice",
+          points: 11,
+          basePoints: 10,
+          lengthBonus: 1,
+          rank: 1,
+          word: "coat",
+        },
       },
     ]);
   });
@@ -1319,7 +1561,7 @@ describe("Match (Royale)", () => {
       royaleSettings({ rounds: 2 })
     );
 
-    // Round 1: Bob wins (10), Alice 2nd (8), Cara doesn't finish -> timeout
+    // Round 1: Bob wins ("sale" 4 chars: 10+1=11), Alice 2nd ("same" 4 chars: 8+1=9), Cara doesn't finish -> timeout
     const r1b = act(
       r1Race,
       { type: "Attempt", playerKey: "bob", word: "sale" },
@@ -1333,7 +1575,7 @@ describe("Match (Royale)", () => {
     const r1Res = act(r1a.match, { type: "Wake" }, r1a.effects.wakeAt);
     assert.equal(r1Res.match.phase, MATCH_PHASES.ROUND_RESULT);
 
-    // Round 2 (last Round): Alice wins (10 -> 18), Cara 2nd (8 -> 8), Bob 3rd (6 -> 16) -> early end straight to Match Over
+    // Round 2 (last Round): Alice wins ("coat": 11 -> 20), Cara 2nd ("cast": 9 -> 9), Bob 3rd ("cart": 7 -> 18) -> early end straight to Match Over
     const r2Race = act(r1Res.match, { type: "Wake" }, r1Res.effects.wakeAt, {
       randomLetter: makeLetters(["C", "T"]),
     });
@@ -1359,17 +1601,25 @@ describe("Match (Royale)", () => {
       {
         to: "all",
         type: "Finish",
-        payload: { playerKey: "bob", points: 6, rank: 3, word: "cart" },
+        payload: {
+          playerKey: "bob",
+          points: 7,
+          basePoints: 6,
+          lengthBonus: 1,
+          rank: 3,
+          word: "cart",
+        },
       },
       {
         to: "all",
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 18 },
-            { playerKey: "bob", name: "Bob", score: 16 },
-            { playerKey: "cara", name: "Cara", score: 8 },
+            { playerKey: "alice", name: "Alice", score: 20 },
+            { playerKey: "bob", name: "Bob", score: 18 },
+            { playerKey: "cara", name: "Cara", score: 9 },
           ],
+          draw: false,
         },
       },
     ]);
@@ -1385,6 +1635,71 @@ describe("Match (Royale)", () => {
     assert.equal(timeoutOver.match.phase, MATCH_PHASES.MATCH_OVER);
     assert.equal(timeoutOver.effects.wakeAt, null);
     assert.equal(timeoutOver.effects.messages[0].type, "MatchOver");
+    assert.equal(timeoutOver.effects.messages[0].payload.draw, true);
+  });
+
+  it("ends as a Draw when two or more Royale players tie for the top Score", () => {
+    // 2-way tie: Round 1 Alice wins ("sale" -> 11), Bob 2nd ("same" -> 9); Round 2 Bob wins ("coat" -> 20), Alice 2nd ("cast" -> 20)
+    const { match: r1Race } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      royaleSettings({ rounds: 2 })
+    );
+    const r1a = act(
+      r1Race,
+      { type: "Attempt", playerKey: "alice", word: "sale" },
+      4000
+    );
+    const r1b = act(
+      r1a.match,
+      { type: "Attempt", playerKey: "bob", word: "same" },
+      4500
+    );
+    const r1Res = act(r1b.match, { type: "Wake" }, r1b.effects.wakeAt);
+    const r2Race = act(r1Res.match, { type: "Wake" }, r1Res.effects.wakeAt, {
+      randomLetter: makeLetters(["C", "T"]),
+    });
+    const r2b = act(
+      r2Race.match,
+      { type: "Attempt", playerKey: "bob", word: "coat" },
+      31000
+    );
+    const r2a = act(
+      r2b.match,
+      { type: "Attempt", playerKey: "alice", word: "cast" },
+      31500
+    );
+    const tieOver = act(r2a.match, { type: "Wake" }, r2a.effects.wakeAt);
+
+    assert.equal(tieOver.match.phase, MATCH_PHASES.MATCH_OVER);
+    assert.equal(tieOver.match.draw, true);
+    assert.equal(tieOver.effects.messages[0].type, "MatchOver");
+    assert.equal(tieOver.effects.messages[0].payload.draw, true);
+    assert.deepEqual(
+      tieOver.effects.messages[0].payload.leaderboard.map((e) => e.score),
+      [20, 20, 0]
+    );
+
+    // Non-tie where 2nd and 3rd place tie (top player wins outright) -> draw: false
+    const { match: oneRound } = startRoyaleRace(
+      "S",
+      "E",
+      threePlayers(),
+      royaleSettings({ rounds: 1 })
+    );
+    const aOnly = act(
+      oneRound,
+      { type: "Attempt", playerKey: "alice", word: "see" },
+      4000
+    );
+    const clearWin = act(aOnly.match, { type: "Wake" }, aOnly.effects.wakeAt);
+    assert.equal(clearWin.match.draw, false);
+    assert.equal(clearWin.effects.messages[0].payload.draw, false);
+    assert.deepEqual(
+      clearWin.effects.messages[0].payload.leaderboard.map((e) => e.score),
+      [10, 0, 0]
+    );
   });
 
   it("keeps Score, Finishes, and Round winner name across Rejoin for both winner and viewer", () => {
@@ -1516,10 +1831,11 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 10 },
-            { playerKey: "bob", name: "Bob", score: 8 },
+            { playerKey: "alice", name: "Alice", score: 11 },
+            { playerKey: "bob", name: "Bob", score: 9 },
             { playerKey: "cara", name: "Cara", score: 0 },
           ],
+          draw: false,
         },
       },
     ]);
@@ -1564,7 +1880,14 @@ describe("Match (Royale)", () => {
       {
         to: "all",
         type: "Finish",
-        payload: { playerKey: "bob", points: 10, rank: 1, word: "sale" },
+        payload: {
+          playerKey: "bob",
+          points: 11,
+          basePoints: 10,
+          lengthBonus: 1,
+          rank: 1,
+          word: "sale",
+        },
       },
     ]);
     // wakeAt must still be Alice's earlier grace deadline, not pushed back to raceEndsAt
@@ -1624,10 +1947,11 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 10 },
+            { playerKey: "alice", name: "Alice", score: 11 },
             { playerKey: "bob", name: "Bob", score: 0 },
             { playerKey: "cara", name: "Cara", score: 0 },
           ],
+          draw: false,
         },
       },
     ]);
@@ -1689,7 +2013,7 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 10 },
+            { playerKey: "alice", name: "Alice", score: 11 },
             { playerKey: "bob", name: "Bob", score: 0 },
             { playerKey: "cara", name: "Cara", score: 0 },
           ],
@@ -1809,7 +2133,7 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 10 },
+            { playerKey: "alice", name: "Alice", score: 11 },
             { playerKey: "bob", name: "Bob", score: 0 },
             { playerKey: "cara", name: "Cara", score: 0 },
           ],
@@ -1821,10 +2145,11 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 10 },
+            { playerKey: "alice", name: "Alice", score: 11 },
             { playerKey: "bob", name: "Bob", score: 0 },
             { playerKey: "cara", name: "Cara", score: 0 },
           ],
+          draw: false,
         },
       },
     ]);
@@ -1853,10 +2178,11 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 10 },
+            { playerKey: "alice", name: "Alice", score: 11 },
             { playerKey: "bob", name: "Bob", score: 0 },
             { playerKey: "cara", name: "Cara", score: 0 },
           ],
+          draw: false,
         },
       },
     ]);

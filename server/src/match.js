@@ -38,14 +38,20 @@ function createMatch(mode, settings, players, now) {
       pickedLetter: null,
       finishedRound: false,
       roundPoints: 0,
+      roundBasePoints: 0,
+      roundLengthBonus: 0,
+      roundWord: null,
     })),
     letterPair: [],
     round: mode === MATCH_MODES.ROYALE ? 1 : 0,
     roundFinishes: [],
     roundWinnerKey: null,
     roundWinningWord: null,
+    roundWinnerPoints: null,
     winner: null,
     winningWord: null,
+    winningPoints: null,
+    draw: false,
   };
 
   const effects = {
@@ -94,6 +100,7 @@ function enterPick(match, now) {
     letterPair: [],
     roundWinnerKey: null,
     roundWinningWord: null,
+    roundWinnerPoints: null,
     players: match.players.map((p) => ({ ...p, pickedLetter: null })),
   };
   return {
@@ -120,6 +127,7 @@ function enterRace(match, letterPair, now) {
     letterPair,
     roundWinnerKey: null,
     roundWinningWord: null,
+    roundWinnerPoints: null,
   };
   return {
     match: next,
@@ -152,6 +160,9 @@ function enterRoyaleRace(match, round, randomLetter, now) {
       ...p,
       finishedRound: false,
       roundPoints: 0,
+      roundBasePoints: 0,
+      roundLengthBonus: 0,
+      roundWord: null,
     })),
   };
   return {
@@ -202,7 +213,7 @@ function scoresByKey(players) {
   return scores;
 }
 
-function enterRoundResult(match, winnerKey, word, now) {
+function enterRoundResult(match, winnerKey, word, points, now) {
   const endsAt = now + match.settings.roundResultMs;
   const next = {
     ...match,
@@ -211,6 +222,7 @@ function enterRoundResult(match, winnerKey, word, now) {
     letterPair: [],
     roundWinnerKey: winnerKey,
     roundWinningWord: word,
+    roundWinnerPoints: points,
   };
   return {
     match: next,
@@ -222,6 +234,7 @@ function enterRoundResult(match, winnerKey, word, now) {
           payload: {
             winnerKey,
             word,
+            points,
             scores: scoresByKey(next.players),
             endsAt,
           },
@@ -232,7 +245,13 @@ function enterRoundResult(match, winnerKey, word, now) {
   };
 }
 
-function enterMatchOver(match, winnerKey, winningWord, forfeitBy = null) {
+function enterMatchOver(
+  match,
+  winnerKey,
+  winningWord,
+  forfeitBy = null,
+  points = null
+) {
   const next = {
     ...match,
     phase: MATCH_PHASES.MATCH_OVER,
@@ -242,8 +261,11 @@ function enterMatchOver(match, winnerKey, winningWord, forfeitBy = null) {
     letterPair: [],
     roundWinnerKey: null,
     roundWinningWord: null,
+    roundWinnerPoints: null,
     winner: winnerKey,
     winningWord,
+    winningPoints: points,
+    draw: false,
     players: match.players.map((p) =>
       p.graceEndsAt != null ? { ...p, graceEndsAt: null } : p
     ),
@@ -251,7 +273,9 @@ function enterMatchOver(match, winnerKey, winningWord, forfeitBy = null) {
   const payload = {
     winnerKey,
     winningWord,
+    points,
     scores: scoresByKey(next.players),
+    draw: false,
   };
   if (forfeitBy !== null) {
     payload.forfeit = true;
@@ -285,11 +309,15 @@ function buildLeaderboard(players) {
 }
 
 function enterRoyaleMatchOver(match, precedingMessages = []) {
+  const leaderboard = buildLeaderboard(match.players);
+  const draw =
+    leaderboard.length >= 2 && leaderboard[0].score === leaderboard[1].score;
   const next = {
     ...match,
     phase: MATCH_PHASES.MATCH_OVER,
     phaseEndsAt: null,
     letterPair: [],
+    draw,
     players: match.players.map((p) => ({ ...p, graceEndsAt: null })),
   };
   return {
@@ -300,7 +328,7 @@ function enterRoyaleMatchOver(match, precedingMessages = []) {
         {
           to: "all",
           type: "MatchOver",
-          payload: { leaderboard: buildLeaderboard(next.players) },
+          payload: { leaderboard, draw },
         },
       ],
       wakeAt: null,
@@ -391,8 +419,11 @@ function handleRoyaleAttempt(match, action, now) {
 
   const rankIndex = match.roundFinishes.length;
   const { pointsTable, pointsAfterTable } = match.settings;
-  const points =
+  const minAnswerLength = Math.max(3, match.settings.minAnswerLength || 3);
+  const basePoints =
     rankIndex < pointsTable.length ? pointsTable[rankIndex] : pointsAfterTable;
+  const lengthBonus = cleanWord.length - minAnswerLength;
+  const points = basePoints + lengthBonus;
   const rank = rankIndex + 1;
 
   const players = match.players.map((p) =>
@@ -402,6 +433,9 @@ function handleRoyaleAttempt(match, action, now) {
           score: p.score + points,
           finishedRound: true,
           roundPoints: points,
+          roundBasePoints: basePoints,
+          roundLengthBonus: lengthBonus,
+          roundWord: cleanWord,
         }
       : p
   );
@@ -420,6 +454,8 @@ function handleRoyaleAttempt(match, action, now) {
     payload: {
       playerKey: player.key,
       points,
+      basePoints,
+      lengthBonus,
       rank,
       word: cleanWord,
     },
@@ -524,19 +560,22 @@ function handleAttempt(match, action, now) {
     };
   }
 
+  const minAnswerLength = Math.max(3, match.settings.minAnswerLength || 3);
+  const points = 1 + (cleanWord.length - minAnswerLength);
+
   let winnerScore = 0;
   const players = match.players.map((p) => {
     if (p.key !== action.playerKey) return p;
-    winnerScore = p.score + 1;
+    winnerScore = p.score + points;
     return { ...p, score: winnerScore };
   });
 
   const nextMatch = { ...match, players };
   if (winnerScore >= match.settings.scoreToWin) {
-    return enterMatchOver(nextMatch, action.playerKey, cleanWord);
+    return enterMatchOver(nextMatch, action.playerKey, cleanWord, null, points);
   }
 
-  return enterRoundResult(nextMatch, action.playerKey, cleanWord, now);
+  return enterRoundResult(nextMatch, action.playerKey, cleanWord, points, now);
 }
 
 function handleDrop(match, action, now) {
@@ -666,7 +705,10 @@ function handleRejoin(match, action, now) {
       messages.push({
         to: action.playerKey,
         type: "MatchOver",
-        payload: { leaderboard: buildLeaderboard(next.players) },
+        payload: {
+          leaderboard: buildLeaderboard(next.players),
+          draw: Boolean(next.draw),
+        },
       });
     }
 
@@ -827,7 +869,7 @@ function act(match, action, now, deps = {}) {
       if (current.mode === MATCH_MODES.ROYALE) {
         return finishRoyaleRound(current, now);
       }
-      return enterRoundResult(current, null, null, now);
+      return enterRoundResult(current, null, null, 0, now);
     }
     if (current.phase === MATCH_PHASES.ROUND_RESULT) {
       if (current.mode === MATCH_MODES.ROYALE) {

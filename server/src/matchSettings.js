@@ -2,8 +2,8 @@ const { MODES } = require("./constants");
 
 const DEFAULT_MATCH_SETTINGS = Object.freeze({
   [MODES.DUEL]: Object.freeze({
-    scoreToWin: 10,
-    minAnswerLength: 5,
+    scoreToWin: 15,
+    minAnswerLength: 3,
     rounds: null,
     minPlayers: 2,
     maxPlayers: 2,
@@ -16,7 +16,7 @@ const DEFAULT_MATCH_SETTINGS = Object.freeze({
   }),
   [MODES.ROYALE]: Object.freeze({
     scoreToWin: null,
-    minAnswerLength: 4,
+    minAnswerLength: 3,
     rounds: 10,
     minPlayers: 2,
     maxPlayers: 10,

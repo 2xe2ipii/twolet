@@ -27,12 +27,13 @@ const generateRoomCode = (existingRooms) => {
 };
 
 const validateMove = (word, letter1, letter2, minLength) => {
+  const effectiveMinLength = Math.max(3, minLength || 3);
   const cleanWord = String(word || "")
     .trim()
     .toLowerCase();
 
-  if (cleanWord.length < minLength) {
-    return { isValid: false, reason: `Min ${minLength} chars` };
+  if (cleanWord.length < effectiveMinLength) {
+    return { isValid: false, reason: `Min ${effectiveMinLength} chars` };
   }
 
   if (!words.check(cleanWord)) {

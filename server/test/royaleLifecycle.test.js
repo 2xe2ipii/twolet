@@ -174,4 +174,83 @@ describe("Royale Leave, Drop, and Rejoin (RoomManager)", () => {
     RoomManager.handleDisconnect(io, room.code, room, sockets[1].id);
     assert.equal(RoomManager.getRoom(room.code), undefined);
   });
+
+  it("emits Royale basePoints, lengthBonus, roundWord, and draw flag on the wire", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+
+    const { io, makeSocket, eventsBySocket } = createFakeIo();
+    const { room, sockets } = setupRoyaleMatch(
+      io,
+      makeSocket,
+      ["Alice", "Bob"],
+      1
+    );
+    const [sAlice] = sockets;
+    const aliceKey = room.players[0].key;
+
+    t.mock.timers.tick(room.match.settings.countdownMs);
+    // Fix Letter Pair to S/E so we can submit a deterministic 5-letter word ("scale")
+    room.match.letterPair = ["S", "E"];
+
+    for (const s of sockets) eventsBySocket.get(s.id).length = 0;
+
+    RoomManager.submitRoyaleWord(io, room.code, room, aliceKey, "scale");
+
+    const subEvt = eventsBySocket
+      .get(sAlice.id)
+      .find((e) => e.event === "royale_submission");
+    assert.ok(subEvt, "expected royale_submission event");
+    assert.deepEqual(subEvt.payload, {
+      playerId: sAlice.id,
+      points: 12,
+      basePoints: 10,
+      lengthBonus: 2,
+      rank: 1,
+      word: "scale",
+    });
+
+    const stateEvt = eventsBySocket
+      .get(sAlice.id)
+      .find((e) => e.event === "royale_state_update");
+    assert.ok(stateEvt, "expected royale_state_update event");
+    const aliceState = stateEvt.payload.players.find((p) => p.id === sAlice.id);
+    assert.equal(aliceState.roundPoints, 12);
+    assert.equal(aliceState.roundBasePoints, 10);
+    assert.equal(aliceState.roundLengthBonus, 2);
+    assert.equal(aliceState.roundWord, "scale");
+
+    // Race expires on the sole Round -> Alice wins outright (draw: false)
+    eventsBySocket.get(sAlice.id).length = 0;
+    t.mock.timers.tick(room.match.settings.raceMs);
+    const overEvt = eventsBySocket
+      .get(sAlice.id)
+      .find((e) => e.event === "match_over");
+    assert.ok(overEvt, "expected match_over event");
+    assert.equal(overEvt.payload.draw, false);
+
+    // A 1-round Royale where nobody answers ends as a Draw (draw: true)
+    const { room: tieRoom, sockets: tieSockets } = setupRoyaleMatch(
+      io,
+      makeSocket,
+      ["Cara", "Dan"],
+      1
+    );
+    t.mock.timers.tick(tieRoom.match.settings.countdownMs);
+    eventsBySocket.get(tieSockets[0].id).length = 0;
+    t.mock.timers.tick(tieRoom.match.settings.raceMs);
+    const tieOver = eventsBySocket
+      .get(tieSockets[0].id)
+      .find((e) => e.event === "match_over");
+    assert.ok(tieOver, "expected match_over event for tied Royale");
+    assert.equal(tieOver.payload.draw, true);
+    const tieState = eventsBySocket
+      .get(tieSockets[0].id)
+      .find((e) => e.event === "royale_state_update");
+    assert.equal(tieState.payload.draw, true);
+
+    RoomManager.handleLeaveRoom(io, room.code, room, sockets[0].id);
+    RoomManager.handleLeaveRoom(io, room.code, room, sockets[1].id);
+    RoomManager.handleLeaveRoom(io, tieRoom.code, tieRoom, tieSockets[0].id);
+    RoomManager.handleLeaveRoom(io, tieRoom.code, tieRoom, tieSockets[1].id);
+  });
 });

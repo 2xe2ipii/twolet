@@ -1,5 +1,5 @@
 import type { GameState } from "../../types";
-import { Crown, Medal } from "lucide-react";
+import { Crown, Medal, Scale } from "lucide-react";
 import { socket } from "../../socketClient";
 
 export function GameOver({
@@ -18,6 +18,7 @@ export function GameOver({
 
     // Find all players who tied for first
     const winners = sorted.filter((p) => p.score === topScore);
+    const isDraw = state.matchDraw || winners.length > 1;
     const winnerNames = winners.map((w) => w.name).join(" & ");
 
     const me = state.royalePlayers.find((p) => p.id === socket.id);
@@ -27,19 +28,37 @@ export function GameOver({
       <div className="min-h-full flex flex-col items-center pt-10 px-4 pb-20 transition-colors">
         <div className="text-center space-y-4 mb-10 animate-in zoom-in duration-500">
           <div className="relative inline-block">
-            <Crown
-              size={80}
-              className="text-amber-400 dark:text-yellow-400 drop-shadow-[0_0_15px_rgba(250,204,21,0.6)] animate-bounce"
-            />
+            {isDraw ? (
+              <Scale
+                size={76}
+                className="text-slate-500 dark:text-slate-300 drop-shadow-sm"
+              />
+            ) : (
+              <Crown
+                size={80}
+                className="text-amber-400 dark:text-yellow-400 drop-shadow-[0_0_15px_rgba(250,204,21,0.6)] animate-bounce"
+              />
+            )}
           </div>
 
           <div className="space-y-1">
-            <h1 className="text-4xl md:text-6xl font-black italic text-transparent bg-clip-text bg-gradient-to-b from-amber-400 to-amber-600 dark:from-yellow-300 dark:to-yellow-600 drop-shadow-sm">
-              {winners.length > 1 ? "WINNERS" : "WINNER"}
+            <h1
+              className={`text-4xl md:text-6xl font-black italic text-transparent bg-clip-text drop-shadow-sm ${
+                isDraw
+                  ? "bg-gradient-to-b from-slate-500 to-slate-700 dark:from-slate-200 dark:to-slate-400"
+                  : "bg-gradient-to-b from-amber-400 to-amber-600 dark:from-yellow-300 dark:to-yellow-600"
+              }`}
+            >
+              {isDraw ? "DRAW" : "WINNER"}
             </h1>
             <div className="text-2xl md:text-3xl text-slate-800 dark:text-white font-bold tracking-wide">
               {winnerNames}
             </div>
+            {isDraw && (
+              <div className="text-xs font-bold uppercase tracking-[0.25em] text-slate-400 dark:text-slate-500 tabular-nums">
+                Tied at {topScore} {topScore === 1 ? "pt" : "pts"}
+              </div>
+            )}
           </div>
         </div>
 
@@ -215,13 +234,23 @@ export function GameOver({
         </div>
 
         {state.matchWord && (
-          <div className="bg-slate-100 dark:bg-slate-950/50 rounded-2xl border border-slate-200 dark:border-slate-800 p-6">
-            <div className="text-[10px] font-black tracking-[0.45em] uppercase text-slate-500 mb-2">
+          <div className="bg-slate-100 dark:bg-slate-950/50 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-2">
+            <div className="text-[10px] font-black tracking-[0.45em] uppercase text-slate-500">
               WINNING WORD
             </div>
             <div className="font-mono font-black text-3xl md:text-4xl tracking-wider text-slate-900 dark:text-white break-all">
               {state.matchWord.toUpperCase()}
             </div>
+            {typeof state.matchPoints === "number" && state.matchPoints > 0 && (
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <span className="text-xs font-black uppercase tracking-wider px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 tabular-nums">
+                  +{state.matchPoints} {state.matchPoints === 1 ? "PT" : "PTS"}
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">
+                  {state.matchWord.length} letters
+                </span>
+              </div>
+            )}
           </div>
         )}
 

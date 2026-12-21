@@ -45,9 +45,24 @@ export function Racing({
       : 0;
   const ratio = raceMs ? Math.max(0, Math.min(1, remaining / raceMs)) : 0;
 
+  const minAnswerLength = state.matchSettings?.minAnswerLength ?? 3;
+  const typedLength = currentInput.trim().length;
+  const meetsMinLength = typedLength >= minAnswerLength;
+  const potentialDuelPoints = meetsMinLength
+    ? 1 + (typedLength - minAnswerLength)
+    : 0;
+  const potentialLengthBonus = meetsMinLength
+    ? typedLength - minAnswerLength
+    : 0;
+
   const activePlayers =
     state.mode === "ROYALE"
       ? state.royalePlayers.filter((p) => p.connected)
+      : [];
+
+  const recentRoyaleFinishes =
+    state.mode === "ROYALE"
+      ? state.battleLog.filter((entry) => !entry.isError).slice(-3)
       : [];
 
   return (
@@ -58,11 +73,16 @@ export function Racing({
           <div className="flex flex-wrap justify-center gap-2 max-w-5xl">
             {activePlayers.map((p) => {
               const isFinished = p.finishedRound;
+              const pts = p.roundPoints ?? 0;
+              const hasBonus =
+                typeof p.roundBasePoints === "number" &&
+                typeof p.roundLengthBonus === "number" &&
+                p.roundLengthBonus > 0;
               return (
                 <div
                   key={p.id}
                   className={`
-                        w-20 md:w-28 h-10 md:h-12 flex items-center justify-center rounded-lg border transition-colors duration-300
+                        min-w-20 md:min-w-28 px-2 h-12 md:h-14 flex flex-col items-center justify-center rounded-lg border transition-colors duration-300
                         ${
                           isFinished
                             ? "bg-emerald-500 border-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.4)]"
@@ -71,10 +91,20 @@ export function Racing({
                     `}
                 >
                   <div
-                    className={`text-[10px] md:text-xs font-black truncate px-1 uppercase tracking-tight max-w-full ${isFinished ? "text-white" : "text-slate-500 dark:text-slate-400"}`}
+                    className={`text-[10px] md:text-xs font-black truncate max-w-[96px] uppercase tracking-tight ${isFinished ? "text-white" : "text-slate-500 dark:text-slate-400"}`}
                   >
                     {p.name}
                   </div>
+                  {isFinished && (
+                    <div className="text-[10px] font-black text-emerald-50 leading-tight tabular-nums">
+                      +{pts}
+                      {hasBonus && (
+                        <span className="ml-1 font-bold opacity-85">
+                          ({p.roundBasePoints}+{p.roundLengthBonus})
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -124,16 +154,46 @@ export function Racing({
         </div>
 
         {/* INPUT FIELD */}
-        <div className="shrink-0 w-full max-w-2xl z-10 min-h-[80px] flex items-center justify-center">
-          <div
-            className={`
+        <div className="shrink-0 w-full max-w-2xl z-10 flex flex-col items-center gap-2">
+          <div className="min-h-[80px] w-full flex items-center justify-center">
+            <div
+              className={`
                 text-4xl md:text-7xl font-black uppercase tracking-wider text-center w-full bg-transparent border-b-4 outline-none pb-2 transition-colors
                 ${currentInput ? "border-emerald-500 text-slate-900 dark:text-white" : "border-slate-300 dark:border-slate-700 text-slate-300 dark:text-slate-600"}
             `}
-          >
-            {currentInput || "TYPE WORD"}
+            >
+              {currentInput || "TYPE WORD"}
+            </div>
+          </div>
+
+          <div className="h-6 flex items-center justify-center">
+            {meetsMinLength ? (
+              <span className="text-xs font-black uppercase tracking-widest px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 tabular-nums">
+                {state.mode === "ROYALE"
+                  ? `Length bonus: +${potentialLengthBonus}`
+                  : `+${potentialDuelPoints} ${potentialDuelPoints === 1 ? "PT" : "PTS"}`}
+              </span>
+            ) : (
+              <span className="text-xs font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500">
+                Min {minAnswerLength} letters
+              </span>
+            )}
           </div>
         </div>
+
+        {/* Recent Royale Finishes */}
+        {state.mode === "ROYALE" && recentRoyaleFinishes.length > 0 && (
+          <div className="shrink-0 w-full max-w-md z-10 flex flex-col gap-1.5 items-center">
+            {recentRoyaleFinishes.map((entry) => (
+              <div
+                key={entry.id}
+                className="text-xs font-black tracking-wide px-3 py-1.5 rounded-full bg-white/80 dark:bg-slate-900/80 border border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 shadow-sm tabular-nums"
+              >
+                {entry.text}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <style>{`

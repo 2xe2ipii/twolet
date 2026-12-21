@@ -120,7 +120,9 @@ describe("Duel Drop and Rejoin pause (RoomManager)", () => {
     assert.deepEqual(overEvt.payload, {
       winnerRole: "p2",
       winningWord: null,
+      points: null,
       scores: { p1: 0, p2: 0 },
+      draw: false,
       forfeit: true,
       forfeitedRole: "p1",
     });
@@ -157,7 +159,9 @@ describe("Duel Drop and Rejoin pause (RoomManager)", () => {
     assert.deepEqual(overEvt.payload, {
       winnerRole: "p1",
       winningWord: null,
+      points: null,
       scores: { p1: 0, p2: 0 },
+      draw: false,
       forfeit: true,
       forfeitedRole: "p2",
     });
@@ -206,6 +210,7 @@ describe("Duel Drop and Rejoin pause (RoomManager)", () => {
     assert.deepEqual(s2Sync.payload.roundResult, {
       winnerRole: "p1",
       word: "scale",
+      points: 3,
     });
 
     // Advance past remaining Round Result -> transitions to PICK and clears roundResult
