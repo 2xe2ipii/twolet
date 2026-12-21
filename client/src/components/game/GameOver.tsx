@@ -1,4 +1,9 @@
 import { getDuelPerspective } from "../../types";
+import {
+  canRequestRematch,
+  canReturnToLobby,
+  isOpponentConnected,
+} from "../../utils/gamePredicates";
 import type { GameState } from "../../types";
 import { Crown, Medal, Scale } from "lucide-react";
 import { socket } from "../../socketClient";
@@ -153,7 +158,7 @@ export function GameOver({
         </div>
 
         <div className="mt-12 w-full max-w-sm space-y-3">
-          {!state.isQuickMatch && !state.selfForfeited && (
+          {canReturnToLobby(state) && (
             <button
               type="button"
               onClick={onReturnToLobby}
@@ -176,12 +181,10 @@ export function GameOver({
 
   // --- DUEL (SPRINT & BLITZ) MATCH OVER ---
   const { isP1, myScore, oppScore, oppName } = getDuelPerspective(state);
-  const oppPlayer = state.roomPlayers.find(
-    (p) => p.key !== state.playerKey && p.id !== socket.id
-  );
-  const oppConnected = Boolean(oppPlayer?.connected);
+  const oppConnected = isOpponentConnected(state, socket.id);
   const meReady = isP1 ? state.rematchStatus?.p1 : state.rematchStatus?.p2;
   const oppReady = isP1 ? state.rematchStatus?.p2 : state.rematchStatus?.p1;
+  const rematchAllowed = canRequestRematch(state, Boolean(meReady), socket.id);
   const isDraw = state.matchDraw && !state.matchForfeit;
   const iWon =
     !isDraw &&
@@ -269,7 +272,7 @@ export function GameOver({
 
         <div className="space-y-4 pt-4">
           {!state.isQuickMatch
-            ? !state.selfForfeited && (
+            ? canReturnToLobby(state) && (
                 <button
                   type="button"
                   onClick={onReturnToLobby}
@@ -283,9 +286,9 @@ export function GameOver({
                   <button
                     type="button"
                     onClick={onRematch}
-                    disabled={Boolean(meReady) || !oppConnected}
+                    disabled={!rematchAllowed}
                     className={`w-full py-5 rounded-2xl font-black text-xl transition active:scale-[0.99] shadow-xl ${
-                      meReady || !oppConnected
+                      !rematchAllowed
                         ? "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default"
                         : "bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200"
                     }`}

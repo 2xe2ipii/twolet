@@ -14,4 +14,4 @@ All Match rules (phase transitions, scoring, leaderboard ordering, grace expiry,
 
 ## Single source of truth for game numbers
 
-Define every number that shapes a Match only in `server/src/matchSettings.js` defaults, and every server-wide timing window (`REJOIN_GRACE_MS`, `MATCH_OFFER_WINDOW_MS`) only in `server/src/constants.js`. Read these values from the Match's settings (on server, client, and in tests) rather than repeating literals.
+Define every number that shapes a Match only in `server/src/matchSettings.js` defaults/limits, and every server-wide timing window (`REJOIN_GRACE_MS`, `MATCH_OFFER_WINDOW_MS`) only in `server/src/constants.js`. Read these values from the Match's settings/limits in runtime code (server and client) and in behavioral/clamping tests rather than repeating literals; keep concrete spec literals only in `server/test/matchSettings.test.js` default-value assertions so default tests remain non-tautological.

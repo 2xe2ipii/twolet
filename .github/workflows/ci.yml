@@ -21,8 +21,8 @@ jobs:
         run: npm --prefix client ci
       - name: Check formatting
         run: npm run format:check
-      - name: Run server tests
-        run: npm --prefix server test
+      - name: Run server and client tests
+        run: npm test
       - name: Lint client and server
         run: npm run lint
       - name: Typecheck and build client

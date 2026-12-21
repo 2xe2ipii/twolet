@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { GAME_MODES, isDuelMode } from "../../types";
+import { getRoomStartEligibility } from "../../utils/gamePredicates";
 import type {
   GameMode,
   GameState,
@@ -206,27 +207,8 @@ export function Lobby({
     const minPlayers = settings?.minPlayers;
     const maxPlayers =
       settings?.maxPlayers ?? state.maxPlayersByMode?.[state.mode];
-    const hasEnoughPlayers =
-      minPlayers != null && connectedPlayers.length >= minPlayers;
-    const underMaxPlayers =
-      maxPlayers != null && connectedPlayers.length <= maxPlayers;
-    const allInLobby = connectedPlayers.every((p) => p.inLobby !== false);
-    const allReady = connectedPlayers.every((p) => p.ready);
-    const canStart =
-      hasEnoughPlayers && underMaxPlayers && allInLobby && allReady;
-
-    let startDisabledReason = "";
-    if (minPlayers != null && !hasEnoughPlayers) {
-      startDisabledReason = `Need at least ${minPlayers} players (${connectedPlayers.length}/${minPlayers})`;
-    } else if (maxPlayers != null && !underMaxPlayers) {
-      startDisabledReason = `Too many players (${connectedPlayers.length}/${maxPlayers})`;
-    } else if (!allInLobby) {
-      const count = connectedPlayers.filter((p) => p.inLobby === false).length;
-      startDisabledReason = `Waiting for ${count} ${count === 1 ? "player" : "players"} to return to Lobby`;
-    } else if (!allReady) {
-      const count = connectedPlayers.filter((p) => !p.ready).length;
-      startDisabledReason = `Waiting for ${count} ${count === 1 ? "player" : "players"} to ready up`;
-    }
+    const { canStart, disabledReason: startDisabledReason } =
+      getRoomStartEligibility(connectedPlayers, minPlayers, maxPlayers);
 
     const me = players.find(
       (p) => p.key === state.playerKey || p.id === socket.id

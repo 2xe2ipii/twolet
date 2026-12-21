@@ -12,7 +12,24 @@ export default [
     },
     rules: {
       ...js.configs.recommended.rules,
-      "no-unused-vars": ["error", { argsIgnorePattern: "^_", varsIgnorePattern: "^_" }],
+      "no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
+      ],
+    },
+  },
+  {
+    files: ["src/**/*.js"],
+    ignores: ["src/match.js"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: 'MemberExpression[property.name="forfeited"]',
+          message:
+            "Inspect forfeit state via server/src/match.js helpers (e.g. hasMatchForfeit) instead of reading .forfeited outside match.js.",
+        },
+      ],
     },
   },
 ];

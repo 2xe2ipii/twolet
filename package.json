@@ -2,13 +2,16 @@
   "name": "twolet",
   "private": true,
   "scripts": {
-    "test": "npm --prefix server test",
+    "dev": "trap 'kill 0' EXIT; npm --prefix server run dev & npm --prefix client run dev & wait",
+    "test:server": "npm --prefix server test",
+    "test:client": "node --test client/test/*.test.ts",
+    "test": "npm run test:server && npm run test:client",
     "typecheck": "npm --prefix client run typecheck",
     "build": "npm --prefix client run build",
     "lint:client": "npm --prefix client run lint",
     "lint:server": "./client/node_modules/.bin/eslint -c server/eslint.config.mjs server/src server/test",
     "lint": "npm run lint:client && npm run lint:server",
-    "format:check": "prettier --check \"server/**/*.{js,json}\" \"client/src/**/*.{ts,tsx}\" \"*.{md,json}\"",
+    "format:check": "prettier --check \"server/**/*.{js,json}\" \"client/{src,test}/**/*.{ts,tsx}\" \"*.{md,json}\"",
     "check": "npm run test && npm run typecheck && npm run lint",
     "prepare": "husky"
   },
