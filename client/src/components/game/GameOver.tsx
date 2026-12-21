@@ -153,7 +153,7 @@ export function GameOver({
         </div>
 
         <div className="mt-12 w-full max-w-sm space-y-3">
-          {!state.isQuickMatch && (
+          {!state.isQuickMatch && !state.selfForfeited && (
             <button
               type="button"
               onClick={onReturnToLobby}
@@ -268,49 +268,49 @@ export function GameOver({
         )}
 
         <div className="space-y-4 pt-4">
-          {!state.isQuickMatch ? (
-            <button
-              type="button"
-              onClick={onReturnToLobby}
-              className="w-full py-5 rounded-2xl font-black text-xl transition active:scale-[0.99] shadow-xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200"
-            >
-              Return to Lobby
-            </button>
-          ) : (
-            !state.matchForfeit && (
-              <>
+          {!state.isQuickMatch
+            ? !state.selfForfeited && (
                 <button
                   type="button"
-                  onClick={onRematch}
-                  disabled={Boolean(meReady) || !oppConnected}
-                  className={`w-full py-5 rounded-2xl font-black text-xl transition active:scale-[0.99] shadow-xl ${
-                    meReady || !oppConnected
-                      ? "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default"
-                      : "bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200"
-                  }`}
+                  onClick={onReturnToLobby}
+                  className="w-full py-5 rounded-2xl font-black text-xl transition active:scale-[0.99] shadow-xl bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200"
                 >
-                  {!oppConnected
-                    ? "OPPONENT LEFT"
-                    : meReady
-                      ? "REMATCH REQUESTED"
-                      : "REMATCH"}
+                  Return to Lobby
                 </button>
+              )
+            : !state.matchForfeit && (
+                <>
+                  <button
+                    type="button"
+                    onClick={onRematch}
+                    disabled={Boolean(meReady) || !oppConnected}
+                    className={`w-full py-5 rounded-2xl font-black text-xl transition active:scale-[0.99] shadow-xl ${
+                      meReady || !oppConnected
+                        ? "bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 cursor-default"
+                        : "bg-slate-900 text-white dark:bg-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-slate-200"
+                    }`}
+                  >
+                    {!oppConnected
+                      ? "OPPONENT LEFT"
+                      : meReady
+                        ? "REMATCH REQUESTED"
+                        : "REMATCH"}
+                  </button>
 
-                <div className="h-6 text-sm font-bold tracking-wide">
-                  {oppConnected && meReady && !oppReady && (
-                    <span className="text-slate-400 dark:text-slate-500 animate-pulse">
-                      Waiting for opponent...
-                    </span>
-                  )}
-                  {oppConnected && !meReady && oppReady && (
-                    <span className="text-cyan-600 dark:text-cyan-400">
-                      {oppName} wants a rematch!
-                    </span>
-                  )}
-                </div>
-              </>
-            )
-          )}
+                  <div className="h-6 text-sm font-bold tracking-wide">
+                    {oppConnected && meReady && !oppReady && (
+                      <span className="text-slate-400 dark:text-slate-500 animate-pulse">
+                        Waiting for opponent...
+                      </span>
+                    )}
+                    {oppConnected && !meReady && oppReady && (
+                      <span className="text-cyan-600 dark:text-cyan-400">
+                        {oppName} wants a rematch!
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
 
           <button
             type="button"

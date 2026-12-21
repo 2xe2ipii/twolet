@@ -168,6 +168,7 @@ export interface GameState {
   matchWinnerRole: "p1" | "p2" | null;
   matchDraw: boolean;
   matchForfeit: boolean;
+  selfForfeited: boolean;
   matchPaused: boolean;
   pausedRemainingMs: number | null;
   roundResult: RoundResultData | null;

@@ -60,6 +60,7 @@ export function useGameSocket(
     matchWinnerRole: null,
     matchDraw: false,
     matchForfeit: false,
+    selfForfeited: false,
     matchPaused: false,
     pausedRemainingMs: null,
     rematchStatus: null,
@@ -119,6 +120,7 @@ export function useGameSocket(
       matchWinnerRole: null,
       matchDraw: false,
       matchForfeit: false,
+      selfForfeited: false,
       matchPaused: false,
       pausedRemainingMs: null,
       roundResult: null,
@@ -438,6 +440,7 @@ export function useGameSocket(
         ...(nextPhase === "LOBBY"
           ? {
               matchForfeit: false,
+              selfForfeited: false,
               matchDraw: false,
               matchWord: "",
               matchPoints: null,
@@ -673,6 +676,7 @@ export function useGameSocket(
           matchWinnerRole: null,
           matchDraw: false,
           matchForfeit: false,
+          selfForfeited: false,
           matchPaused: false,
           pausedRemainingMs: null,
           activeLetters: [],
@@ -814,6 +818,7 @@ export function useGameSocket(
           score: number;
         }>;
         forfeit?: boolean;
+        forfeitedRole?: "p1" | "p2" | null;
         draw?: boolean;
         winnerRole?: "p1" | "p2" | null;
         winningWord?: string | null;
@@ -847,6 +852,7 @@ export function useGameSocket(
             royalePlayers: leaderboardPlayers,
             matchDraw: Boolean(payload.draw),
             matchForfeit: Boolean(payload.forfeit),
+            selfForfeited: Boolean(payload.forfeit),
             preEndsAt: null,
             pickEndsAt: null,
             roundEndsAt: null,
@@ -863,6 +869,7 @@ export function useGameSocket(
           winningWord,
           scores,
           forfeit,
+          forfeitedRole,
           points,
           draw,
           claimedWords,
@@ -871,6 +878,8 @@ export function useGameSocket(
         const isDraw = Boolean(draw);
         const won = !isDraw && winnerRole === stateRef.current.myRole;
         const lost = !isDraw && Boolean(winnerRole) && !won;
+        const selfForfeited =
+          Boolean(forfeit) && forfeitedRole === stateRef.current.myRole;
         playSfx(won ? "win" : isDraw ? "click" : "lose");
         if (won)
           confetti({ particleCount: 180, spread: 75, origin: { y: 0.7 } });
@@ -885,6 +894,7 @@ export function useGameSocket(
           matchWinnerRole: winnerRole ?? null,
           matchDraw: isDraw,
           matchForfeit: Boolean(forfeit),
+          selfForfeited,
           matchPaused: false,
           pausedRemainingMs: null,
           preEndsAt: null,
