@@ -24,6 +24,7 @@ import type {
   MatchSettings,
   SettingRange,
 } from "../../types";
+import twoletName from "../../assets/owlet/name.svg";
 import { Owlet } from "../ui/Owlet";
 import { OWLET_LINES } from "../../utils/owletPose";
 import {
@@ -616,10 +617,11 @@ export function Lobby({
         </div>
       </div>
 
-      {/* Ransom title (kept clean, tape on bottom-left away from online badge) */}
+      {/* Cut-out title */}
       <div className="relative w-full pt-1 text-center">
-        <Ransom text="TWOLET" singleLine maxSize="3rem" minSize="1.5rem" />
-        <Tape className="left-2 -bottom-2 rotate-[-18deg]" />
+        <h1>
+          <img src={twoletName} alt="Twolet" className="mx-auto w-72" />
+        </h1>
       </div>
 
       {/* Owlet + attached speech bubble */}
