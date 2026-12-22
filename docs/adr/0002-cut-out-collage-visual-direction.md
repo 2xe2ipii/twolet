@@ -1,6 +1,11 @@
 # Cut-out collage is Twolet's visual direction
 
-Twolet's look is a cut-out collage: ransom-note letters snipped from magazines, tape, torn paper and stickers on a kraft-paper board. Twolet is a game about letters, and no style gives letters more identity than ransom-note cut-outs, where every letter is its own character. Its busy, mixed-type look is deliberate, not a readability problem to clean up: playtesting found it readable as it is.
+Twolet's look is a cut-out collage: ransom-note letters snipped from magazines, tape, torn paper and stickers on a kraft-paper board. Twolet is a game about letters, and no style gives letters more identity than ransom-note cut-outs, where every letter is its own character. Its mixed-type look is deliberate, but information comes first: the collage carries the personality, and text that players need to read quickly stays plain.
+
+- **Collage**: ransom-note headings, the Letter Pair and typed words, plus tape, torn paper and tilted scraps.
+- **Plain**: small labels and descriptions, such as HUD labels, Round counters and mode cards, use a clean sans-serif with strong contrast. Mode cards sit straight, and headings stay on one line.
+
+This was amended in December 2026. The original decision kept the busy look everywhere because playtesting had found it readable; we have since chosen a cleaner look for small text.
 
 ## Considered Options
 
