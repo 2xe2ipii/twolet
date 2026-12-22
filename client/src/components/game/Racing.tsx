@@ -120,6 +120,7 @@ export function Racing({
           {currentInput ? (
             <Ransom
               text={currentInput}
+              className="text-center"
               singleLine={currentInput.length <= 16}
               maxSize="2.25rem"
               minSize="0.85rem"

@@ -314,4 +314,72 @@ describe("Royale Leave, Drop, and Rejoin (RoomManager)", () => {
       RoomManager.handleLeaveRoom(io, room.code, room, s.id);
     }
   });
+
+  const lastPlayers = (eventsBySocket, s) =>
+    eventsBySocket.get(s.id).findLast((e) => e.event === "room_state").payload
+      .players;
+
+  it("reports current connection status for drops and Rejoins after Match Over", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const { io, makeSocket, eventsBySocket } = createFakeIo();
+    const { room, sockets } = setupRoyaleMatch(
+      io,
+      makeSocket,
+      ["Alice", "Bob", "Cara"],
+      1
+    );
+    const [sAlice, sBob, sCara] = sockets;
+    const [, bobKey, caraKey] = room.players.map((p) => p.key);
+    const connected = (key) =>
+      lastPlayers(eventsBySocket, sAlice).find((p) => p.key === key).connected;
+
+    // Bob drops just before the Match ends, within his grace period
+    t.mock.timers.tick(room.match.settings.countdownMs);
+    t.mock.timers.tick(room.match.settings.raceMs - 1000);
+    RoomManager.handleDisconnect(io, room.code, room, sBob.id);
+    t.mock.timers.tick(1000);
+    assert.equal(RoomManager.computePhase(room), PHASES.GAME_OVER);
+    assert.equal(connected(bobKey), false);
+    assert.equal(connected(caraKey), true);
+
+    // Cara drops on Match Over; Bob Rejoins
+    RoomManager.handleDisconnect(io, room.code, room, sCara.id);
+    assert.equal(connected(caraKey), false);
+    const sBob2 = makeSocket("sock-bob-2");
+    RoomManager.handleRejoin(io, sBob2, room.code, room, bobKey);
+    assert.equal(connected(bobKey), true);
+
+    RoomManager.handleLeaveRoom(io, room.code, room, sAlice.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, sBob2.id);
+  });
+
+  it("lists only two players when a newcomer joins after two left and the Host switched to Duel", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const { io, makeSocket, eventsBySocket } = createFakeIo();
+    const { room, sockets } = setupRoyaleMatch(io, makeSocket, [
+      "Alice",
+      "Bob",
+      "Cara",
+    ]);
+    const [sAlice, sBob, sCara] = sockets;
+    RoomManager.handleLeaveRoom(io, room.code, room, sBob.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, sCara.id);
+    RoomManager.returnToLobby(io, room.code, room, sAlice.id);
+    assert.equal(
+      RoomManager.updateRoomSettings(io, room.code, room, sAlice.id, {
+        mode: MODES.DUEL,
+      }),
+      true
+    );
+
+    const sDan = makeSocket("sock-dan");
+    assert.equal(RoomManager.joinRoomByCode(io, sDan, room.code, "Dan"), true);
+    assert.deepEqual(
+      lastPlayers(eventsBySocket, sAlice).map((p) => p.name),
+      ["Alice", "Dan"]
+    );
+
+    RoomManager.handleLeaveRoom(io, room.code, room, sAlice.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, sDan.id);
+  });
 });

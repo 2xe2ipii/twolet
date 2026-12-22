@@ -240,7 +240,7 @@ const serializePlayers = (room) => {
       name: p.name,
       score: mp ? mp.score : 0,
       isHost: p.key === room.hostKey,
-      connected: mp ? mp.connected : p.connected,
+      connected: p.connected,
       inLobby: p.inLobby,
       ready: p.ready,
       rematchRequested: p.rematchRequested,
@@ -449,16 +449,18 @@ const createHostRoom = (io, socket, { mode = MODES.DUEL, name } = {}) => {
 const createRoyaleRoom = (io, socket, name) =>
   createHostRoom(io, socket, { mode: MODES.ROYALE, name });
 
-// Players who leave or drop stay listed after Match Over. When every seat is
-// listed, a newcomer takes over a disconnected player's seat, starting with
-// anyone who Forfeited since they can't Rejoin anyway.
-const releaseDisconnectedSeat = (room) => {
-  if (room.players.length < room.settings.maxPlayers) return;
-  const disconnected = room.players.filter((p) => !p.connected);
-  const released =
-    disconnected.find((p) => isPlayerForfeited(room.match, p.key)) ||
-    disconnected[0];
-  room.players = room.players.filter((p) => p !== released);
+// Players who leave or drop stay listed after Match Over. A newcomer replaces
+// just enough of them to fit under maxPlayers, starting with anyone who
+// Forfeited since they can't Rejoin anyway.
+const makeRoomForNewcomer = (room) => {
+  const excess = room.players.length + 1 - room.settings.maxPlayers;
+  if (excess <= 0) return;
+  const forfeited = (p) => isPlayerForfeited(room.match, p.key);
+  const removed = room.players
+    .filter((p) => !p.connected)
+    .sort((a, b) => forfeited(b) - forfeited(a))
+    .slice(0, excess);
+  room.players = room.players.filter((p) => !removed.includes(p));
 };
 
 const joinRoomByCode = (io, socket, rawCode, username) => {
@@ -502,7 +504,7 @@ const joinRoomByCode = (io, socket, rawCode, username) => {
     return false;
   }
 
-  releaseDisconnectedSeat(room);
+  makeRoomForNewcomer(room);
 
   const player = createPlayerEntry(
     socket.id,
