@@ -1,4 +1,9 @@
-import { GAME_MODES, isActiveMatchPhase, isDuelMode } from "../types.ts";
+import {
+  GAME_MODES,
+  getDuelPerspective,
+  isActiveMatchPhase,
+  isDuelMode,
+} from "../types.ts";
 import type {
   ClaimedWord,
   GameMode,
@@ -835,33 +840,25 @@ export function applyServerEvent(
           }
         );
 
-        const topScore = Math.max(...leaderboardPlayers.map((p) => p.score));
-        const winners = leaderboardPlayers.filter((p) => p.score === topScore);
-        const isDraw = Boolean(payload.draw) || winners.length > 1;
-        const won = winners.some((p) => isSelfPlayer(state, p));
-        const sound: SoundKey =
-          payload.forfeit || (!isDraw && !won)
-            ? "lose"
-            : isDraw
-              ? "round"
-              : "win";
-
+        const next: GameState = {
+          ...state,
+          mode: GAME_MODES.ROYALE,
+          phase: "GAME_OVER",
+          roomPlayers: leaderboardPlayers,
+          matchDraw: Boolean(payload.draw),
+          matchForfeit: Boolean(payload.forfeit),
+          selfForfeited: Boolean(payload.forfeit),
+          preEndsAt: null,
+          pickEndsAt: null,
+          roundEndsAt: null,
+          resultEndsAt: null,
+          roundResult: null,
+        };
         return {
-          state: {
-            ...state,
-            mode: GAME_MODES.ROYALE,
-            phase: "GAME_OVER",
-            roomPlayers: leaderboardPlayers,
-            matchDraw: Boolean(payload.draw),
-            matchForfeit: Boolean(payload.forfeit),
-            selfForfeited: Boolean(payload.forfeit),
-            preEndsAt: null,
-            pickEndsAt: null,
-            roundEndsAt: null,
-            resultEndsAt: null,
-            roundResult: null,
-          },
-          effects: [{ type: "playSfx", sound }],
+          state: next,
+          effects: [
+            { type: "playSfx", sound: RESULT_SOUND[getMatchResult(next)] },
+          ],
         };
       }
 
@@ -877,38 +874,38 @@ export function applyServerEvent(
         claimedWords,
         round,
       } = payload || {};
-      const isDraw = Boolean(draw);
-      const won = !isDraw && winnerRole === state.myRole;
-      const lost = !isDraw && Boolean(winnerRole) && !won;
-      const selfForfeited = Boolean(forfeit) && forfeitedRole === state.myRole;
+      const next: GameState = {
+        ...state,
+        phase: "GAME_OVER",
+        ...(scores ? { scores } : {}),
+        ...(Array.isArray(claimedWords) ? { claimedWords } : {}),
+        ...(typeof round === "number" ? { currentRound: round } : {}),
+        matchWord: winningWord || "",
+        matchPoints: typeof points === "number" ? points : null,
+        matchWinnerRole: winnerRole ?? null,
+        matchDraw: Boolean(draw),
+        matchForfeit: Boolean(forfeit),
+        selfForfeited: Boolean(forfeit) && forfeitedRole === state.myRole,
+        matchPaused: false,
+        pausedRemainingMs: null,
+        preEndsAt: null,
+        pickEndsAt: null,
+        roundEndsAt: null,
+        resultEndsAt: null,
+        roundResult: null,
+      };
+      const result = getMatchResult(next);
       const effects: RoomClientEffect[] = [
-        { type: "playSfx", sound: won ? "win" : isDraw ? "round" : "lose" },
+        { type: "playSfx", sound: RESULT_SOUND[result] },
       ];
-      if (won) effects.push({ type: "confetti" });
+      if (result === "win") effects.push({ type: "confetti" });
 
       return {
         state: {
-          ...state,
-          phase: "GAME_OVER",
-          ...(scores ? { scores } : {}),
-          ...(Array.isArray(claimedWords) ? { claimedWords } : {}),
-          ...(typeof round === "number" ? { currentRound: round } : {}),
-          matchWord: winningWord || "",
-          matchPoints: typeof points === "number" ? points : null,
-          matchWinnerRole: winnerRole ?? null,
-          matchDraw: isDraw,
-          matchForfeit: Boolean(forfeit),
-          selfForfeited,
-          matchPaused: false,
-          pausedRemainingMs: null,
-          preEndsAt: null,
-          pickEndsAt: null,
-          roundEndsAt: null,
-          resultEndsAt: null,
-          roundResult: null,
+          ...next,
           matchWins: {
-            me: state.matchWins.me + (won ? 1 : 0),
-            opp: state.matchWins.opp + (lost ? 1 : 0),
+            me: state.matchWins.me + (result === "win" ? 1 : 0),
+            opp: state.matchWins.opp + (result === "lose" ? 1 : 0),
           },
         },
         effects,
@@ -1316,6 +1313,41 @@ export function applyPlayerAction(
 // -------------------------
 // Selectors (absorbed from gamePredicates.ts + identity helpers)
 // -------------------------
+
+/** Royale players from first to last, and who shares the top Score. */
+export function getRoyaleStandings(
+  state: Pick<GameState, "roomPlayers" | "matchDraw">
+) {
+  const sorted = [...state.roomPlayers].sort((a, b) => b.score - a.score);
+  const topScore = sorted[0]?.score ?? 0;
+  const winners = sorted.filter((p) => p.score === topScore);
+  const isDraw = state.matchDraw || winners.length > 1;
+  return { sorted, topScore, winners, isDraw };
+}
+
+export type MatchResult = "win" | "lose" | "draw";
+
+const RESULT_SOUND: Record<MatchResult, SoundKey> = {
+  win: "win",
+  lose: "lose",
+  draw: "round",
+};
+
+/** How a finished Match went for this player. The only place this is decided. */
+export function getMatchResult(state: GameState): MatchResult {
+  if (state.selfForfeited) return "lose";
+  if (state.mode === GAME_MODES.ROYALE) {
+    const { winners, isDraw } = getRoyaleStandings(state);
+    if (isDraw) return "draw";
+    return winners.some((p) => isSelfPlayer(state, p)) ? "win" : "lose";
+  }
+  if (state.matchDraw && !state.matchForfeit) return "draw";
+  const { myScore, oppScore } = getDuelPerspective(state);
+  const won = state.matchWinnerRole
+    ? state.matchWinnerRole === state.myRole
+    : myScore > oppScore;
+  return won ? "win" : "lose";
+}
 
 export function isSelfPlayer(
   state: Pick<GameState, "playerKey" | "mySocketId">,

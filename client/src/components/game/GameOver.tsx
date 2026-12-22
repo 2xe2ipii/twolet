@@ -2,6 +2,8 @@ import { getDuelPerspective } from "../../types";
 import {
   canRequestRematch,
   canReturnToLobby,
+  getMatchResult,
+  getRoyaleStandings,
   isOpponentConnected,
   isSelfPlayer,
 } from "../../state/roomClient";
@@ -10,6 +12,8 @@ import { Crown, Medal, Scale } from "lucide-react";
 import { Owlet } from "../ui/Owlet";
 import { OWLET_LINES } from "../../utils/owletPose";
 import { PaperCard, Ransom, Tape, TornBubble } from "../ui/CollagePrimitives";
+
+const RESULT_POSE = { win: "gloat", lose: "sulk", draw: "smug" } as const;
 
 export function GameOver({
   state,
@@ -22,15 +26,13 @@ export function GameOver({
   onReturnToLobby: () => void;
   onLeaveRoom: () => void;
 }) {
+  const result = getMatchResult(state);
+  const owletPose = RESULT_POSE[result];
+
   // --- ROYALE MATCH OVER ---
   if (state.mode === "ROYALE") {
-    const sorted = [...state.roomPlayers].sort((a, b) => b.score - a.score);
-    const topScore = sorted[0]?.score || 0;
-    const winners = sorted.filter((p) => p.score === topScore);
-    const isDraw = state.matchDraw || winners.length > 1;
+    const { sorted, topScore, winners, isDraw } = getRoyaleStandings(state);
     const winnerNames = winners.map((w) => w.name).join(" & ");
-    const iWon = winners.some((w) => isSelfPlayer(state, w));
-    const owletPose = isDraw ? "smug" : iWon ? "gloat" : "sulk";
 
     return (
       <div className="min-h-full flex flex-col items-center pt-6 px-4 pb-16">
@@ -147,21 +149,14 @@ export function GameOver({
   const meReady = isP1 ? state.rematchStatus?.p1 : state.rematchStatus?.p2;
   const oppReady = isP1 ? state.rematchStatus?.p2 : state.rematchStatus?.p1;
   const rematchAllowed = canRequestRematch(state, Boolean(meReady));
-  const isDraw = state.matchDraw && !state.matchForfeit;
-  const iWon =
-    !isDraw &&
-    (state.matchWinnerRole
-      ? state.matchWinnerRole === state.myRole
-      : myScore > oppScore);
+  const isDraw = result === "draw";
   const winnerLabel = isDraw
     ? "DRAW"
     : state.matchWinnerRole
-      ? iWon
+      ? result === "win"
         ? "YOU WIN"
         : `${oppName} WINS`
       : null;
-
-  const owletPose = isDraw ? "smug" : iWon ? "gloat" : "sulk";
 
   return (
     <div className="py-6 mx-auto max-w-md px-4 pb-16">
