@@ -1,7 +1,8 @@
-import { Volume2, VolumeX, Trophy, Clock, LogOut } from "lucide-react";
+import { Trophy, Clock, LogOut } from "lucide-react";
 import { getDuelPerspective } from "../../types";
 import type { GameState } from "../../types";
 import { isSelfPlayer } from "../../state/roomClient";
+import { SoundButton } from "../ui/SoundButton";
 
 export function GameHUD({
   state,
@@ -9,33 +10,16 @@ export function GameHUD({
   onSoundOpen,
   onLeaveClick,
   sfxMuted,
-  musicMuted,
 }: {
   state: GameState;
   playerName: string;
   onSoundOpen: () => void;
   onLeaveClick: () => void;
   sfxMuted: boolean;
-  musicMuted: boolean;
 }) {
   const controls = (
     <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          onSoundOpen();
-        }}
-        className="p-2.5 bg-[#FFFDF7] text-neutral-900 border-2 border-neutral-900 shadow-[2px_3px_0_rgba(0,0,0,.25)] hover:-translate-y-0.5 active:translate-y-0.5 transition-transform cursor-pointer"
-        aria-label="Sound settings"
-        title="Sound settings"
-      >
-        {sfxMuted && musicMuted ? (
-          <VolumeX size={18} aria-hidden="true" />
-        ) : (
-          <Volume2 size={18} aria-hidden="true" />
-        )}
-      </button>
+      <SoundButton muted={sfxMuted} onOpen={onSoundOpen} />
       <button
         type="button"
         onClick={(e) => {

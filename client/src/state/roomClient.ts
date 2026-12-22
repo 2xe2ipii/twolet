@@ -16,7 +16,17 @@ import type {
   Scores,
 } from "../types.ts";
 
-export type SoundKey = "click" | "point" | "win" | "lose";
+export type SoundKey =
+  | "click"
+  | "type"
+  | "tick"
+  | "point" // you scored
+  | "rival" // someone else scored
+  | "wrong"
+  | "round" // a Round ended with no winner to announce
+  | "match" // Quick Match found an opponent
+  | "win"
+  | "lose";
 
 export type RoomClientEffect =
   | { type: "emit"; event: string; payload?: unknown }
@@ -503,7 +513,7 @@ export function applyServerEvent(
     case "match_found":
       return {
         state: { ...state, pendingMatch: event.payload },
-        effects: [{ type: "playSfx", sound: "point" }],
+        effects: [{ type: "playSfx", sound: "match" }],
       };
 
     case "match_cancelled":
@@ -758,7 +768,7 @@ export function applyServerEvent(
                 ? payload.round
                 : state.currentRound,
           },
-          effects: [{ type: "playSfx", sound: "click" }],
+          effects: [{ type: "playSfx", sound: "round" }],
         };
       }
 
@@ -768,9 +778,9 @@ export function applyServerEvent(
       const effects: RoomClientEffect[] = [];
       const won = winnerRole === state.myRole;
       if (winnerRole) {
-        effects.push({ type: "playSfx", sound: won ? "point" : "click" });
-      } else if (state.mode === GAME_MODES.DUEL_BLITZ) {
-        effects.push({ type: "playSfx", sound: "click" });
+        effects.push({ type: "playSfx", sound: won ? "point" : "rival" });
+      } else {
+        effects.push({ type: "playSfx", sound: "round" });
       }
 
       return {
@@ -825,6 +835,17 @@ export function applyServerEvent(
           }
         );
 
+        const topScore = Math.max(...leaderboardPlayers.map((p) => p.score));
+        const winners = leaderboardPlayers.filter((p) => p.score === topScore);
+        const isDraw = Boolean(payload.draw) || winners.length > 1;
+        const won = winners.some((p) => isSelfPlayer(state, p));
+        const sound: SoundKey =
+          payload.forfeit || (!isDraw && !won)
+            ? "lose"
+            : isDraw
+              ? "round"
+              : "win";
+
         return {
           state: {
             ...state,
@@ -840,7 +861,7 @@ export function applyServerEvent(
             resultEndsAt: null,
             roundResult: null,
           },
-          effects: [{ type: "playSfx", sound: "lose" }],
+          effects: [{ type: "playSfx", sound }],
         };
       }
 
@@ -861,7 +882,7 @@ export function applyServerEvent(
       const lost = !isDraw && Boolean(winnerRole) && !won;
       const selfForfeited = Boolean(forfeit) && forfeitedRole === state.myRole;
       const effects: RoomClientEffect[] = [
-        { type: "playSfx", sound: won ? "win" : isDraw ? "click" : "lose" },
+        { type: "playSfx", sound: won ? "win" : isDraw ? "round" : "lose" },
       ];
       if (won) effects.push({ type: "confetti" });
 
@@ -912,7 +933,7 @@ export function applyServerEvent(
           ...(typeof round === "number" ? { currentRound: round } : {}),
           battleLog: [...state.battleLog.slice(-6), entry],
         },
-        effects: [{ type: "playSfx", sound: isMe ? "point" : "click" }],
+        effects: [{ type: "playSfx", sound: isMe ? "point" : "rival" }],
       };
     }
 
@@ -935,7 +956,7 @@ export function applyServerEvent(
           ...state,
           battleLog: [...state.battleLog.slice(-6), entry],
         },
-        effects: [],
+        effects: by === "me" ? [{ type: "playSfx", sound: "wrong" }] : [],
       };
     }
 
@@ -1008,12 +1029,13 @@ export function applyServerEvent(
         by: "p1",
         isError: false,
       };
+      const isMe = data.playerId === state.mySocketId;
       return {
         state: {
           ...state,
           battleLog: [...state.battleLog.slice(-6), entry],
         },
-        effects: [],
+        effects: [{ type: "playSfx", sound: isMe ? "point" : "rival" }],
       };
     }
   }

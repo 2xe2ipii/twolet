@@ -5,12 +5,8 @@ import { Tape } from "./CollagePrimitives";
 interface Props {
   sfxMuted: boolean;
   setSfxMuted: (v: boolean) => void;
-  musicMuted: boolean;
-  setMusicMuted: (v: boolean) => void;
   sfxVol: number;
   setSfxVol: (v: number) => void;
-  musicVol: number;
-  setMusicVol: (v: number) => void;
   onClose: () => void;
 }
 
@@ -78,22 +74,13 @@ export function SoundPanel({ onClose, ...p }: Props) {
           </button>
         </div>
 
-        <div className="space-y-6">
-          <VolumeControl
-            label="Music"
-            muted={p.musicMuted}
-            vol={p.musicVol}
-            onToggle={() => p.setMusicMuted(!p.musicMuted)}
-            onChange={p.setMusicVol}
-          />
-          <VolumeControl
-            label="SFX"
-            muted={p.sfxMuted}
-            vol={p.sfxVol}
-            onToggle={() => p.setSfxMuted(!p.sfxMuted)}
-            onChange={p.setSfxVol}
-          />
-        </div>
+        <VolumeControl
+          label="Effects"
+          muted={p.sfxMuted}
+          vol={p.sfxVol}
+          onToggle={() => p.setSfxMuted(!p.sfxMuted)}
+          onChange={p.setSfxVol}
+        />
       </div>
     </dialog>
   );

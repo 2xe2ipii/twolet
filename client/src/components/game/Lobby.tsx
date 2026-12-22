@@ -12,6 +12,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { GAME_MODES } from "../../types";
 import {
   getRoomStartEligibility,
@@ -39,6 +40,7 @@ interface Props {
   playerName: string;
   setPlayerName: (n: string) => void;
   state: GameState;
+  soundButton: ReactNode;
   onCreate: (mode: GameMode) => void;
   canCreate: boolean;
   onRequireName: () => boolean;
@@ -106,6 +108,7 @@ export function Lobby({
   playerName,
   setPlayerName,
   state,
+  soundButton,
   onCreate,
   canCreate,
   onRequireName,
@@ -329,7 +332,8 @@ export function Lobby({
       : "";
 
     return (
-      <div className="min-h-full flex items-start justify-center p-4 pt-6 md:pt-10 pb-10">
+      <div className="min-h-full flex flex-col items-center gap-5 p-4 pb-10">
+        <div className="w-full max-w-lg">{soundButton}</div>
         <PaperCard className="w-full max-w-lg border-neutral-900 px-5 sm:px-7 py-6 space-y-5 flex flex-col max-h-[88vh]">
           <Tape className="-top-3 left-8 rotate-[-12deg]" />
           <Tape className="-top-3 right-8 rotate-[15deg]" />
@@ -606,8 +610,9 @@ export function Lobby({
   // --- HOME SCREEN ---
   return (
     <div className="mx-auto flex min-h-full max-w-md flex-col items-center gap-5 px-5 pb-14 pt-5 relative">
-      {/* Top utility row: unobstructed online count */}
-      <div className="flex w-full justify-end">
+      {/* Top utility row */}
+      <div className="flex w-full items-center justify-between">
+        {soundButton}
         <div className="rotate-[2deg] bg-[#FFFDF7] border-2 border-neutral-900 px-3 py-1 shadow-[2px_3px_0_rgba(0,0,0,.2)] flex items-center gap-1.5 text-neutral-900">
           <span className="h-2 w-2 rounded-full bg-[#70C1B3] border border-neutral-900" />
           <Users size={13} />

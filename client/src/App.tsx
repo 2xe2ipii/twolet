@@ -1,9 +1,11 @@
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import { useGameSocket } from "./hooks/useGameSocket";
 import { isActiveMatchPhase } from "./types";
 import { useAudio } from "./hooks/useAudio";
+import { useCountdownTicks } from "./hooks/useCountdownTicks";
 import { ToastContainer } from "./components/ui/Toast";
 import { useToast } from "./hooks/useToast";
+import { SoundButton } from "./components/ui/SoundButton";
 import { SoundPanel } from "./components/ui/SoundPanel";
 import { GameHUD } from "./components/game/GameHUD";
 import { Lobby } from "./components/game/Lobby";
@@ -62,6 +64,19 @@ export default function App() {
     setInputState({ phase: state.phase, text });
 
   const inActiveMatch = isActiveMatchPhase(state.phase);
+
+  const playTick = useCallback(() => playSfx("tick"), [playSfx]);
+  useCountdownTicks(
+    state.phase === "PRE" && !state.matchPaused ? state.preEndsAt : null,
+    3,
+    playTick
+  );
+  useCountdownTicks(
+    state.phase === "RACING" && !state.matchPaused ? state.roundEndsAt : null,
+    5,
+    playTick
+  );
+
   const isLeaveConfirmOpen = showLeaveConfirm && inActiveMatch;
 
   useEffect(() => {
@@ -100,10 +115,10 @@ export default function App() {
     }
   }, [state.phase, isLeaveConfirmOpen, showSound, state.matchPaused]);
 
-  const wrap = (fn: () => void) => {
+  // Buttons click by themselves (see useAudio); the keyboard asks for its sounds.
+  const playKey = (sound: "click" | "type") => {
     armAudio();
-    playSfx("click");
-    fn();
+    playSfx(sound);
   };
 
   const handleGlobalChange = (val: string) => {
@@ -111,7 +126,8 @@ export default function App() {
     if (state.phase === "PICKING") {
       const char = val.slice(-1).toUpperCase();
       if (/^[A-Z]$/.test(char)) {
-        wrap(() => submitLetter(char));
+        playKey("click");
+        submitLetter(char);
         setGlobalInput("");
         return;
       }
@@ -119,6 +135,7 @@ export default function App() {
 
     if (state.phase === "RACING") {
       const next = val.toUpperCase();
+      if (next.length > globalInput.length) playKey("type");
       setGlobalInput(next);
       sendTyping(next.length > 0);
     }
@@ -128,7 +145,8 @@ export default function App() {
     e.preventDefault();
     if (state.matchPaused) return;
     if (state.phase === "RACING" && globalInput.trim()) {
-      wrap(() => submitWord(globalInput.trim()));
+      playKey("click");
+      submitWord(globalInput.trim());
       setGlobalInput("");
     }
   };
@@ -222,14 +240,14 @@ export default function App() {
             <button
               type="button"
               autoFocus
-              onClick={() => wrap(() => setShowLeaveConfirm(false))}
+              onClick={() => setShowLeaveConfirm(false)}
               className="flex-1 py-3 bg-[#FFE066] text-neutral-900 font-black text-sm uppercase tracking-wider shadow-[3px_4px_0_rgba(0,0,0,.25)] active:translate-y-0.5 font-rubik-mono cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
-              onClick={() => wrap(handleConfirmLeave)}
+              onClick={handleConfirmLeave}
               className="flex-1 py-3 bg-[#F25F5C] text-white font-black text-sm uppercase tracking-wider shadow-[3px_4px_0_rgba(0,0,0,.25)] active:translate-y-0.5 font-rubik-mono cursor-pointer"
             >
               Leave
@@ -243,10 +261,9 @@ export default function App() {
           <GameHUD
             state={state}
             playerName={playerName}
-            onSoundOpen={() => wrap(() => setShowSound(true))}
-            onLeaveClick={() => wrap(handleHudLeaveClick)}
+            onSoundOpen={() => setShowSound(true)}
+            onLeaveClick={handleHudLeaveClick}
             sfxMuted={audioProps.sfxMuted}
-            musicMuted={audioProps.musicMuted}
           />
         </div>
       )}
@@ -270,28 +287,30 @@ export default function App() {
               playerName={playerName}
               setPlayerName={setPlayerName}
               state={state}
-              onCreate={(mode) => requireName() && wrap(() => createRoom(mode))}
+              soundButton={
+                <SoundButton
+                  muted={audioProps.sfxMuted}
+                  onOpen={() => setShowSound(true)}
+                />
+              }
+              onCreate={(mode) => requireName() && createRoom(mode)}
               canCreate={Boolean(playerName.trim())}
               onRequireName={() => requireName()}
-              onJoin={(code) =>
-                requireName() && !!code && wrap(() => joinRoom(code))
-              }
-              onQueue={() => requireName() && wrap(joinQueue)}
-              onLeaveQueue={() => wrap(leaveQueue)}
-              onReady={() => wrap(toggleReady)}
+              onJoin={(code) => requireName() && !!code && joinRoom(code)}
+              onQueue={() => requireName() && joinQueue()}
+              onLeaveQueue={leaveQueue}
+              onReady={toggleReady}
               onUpdateRoomSettings={updateRoomSettings}
-              onStartMatch={() => wrap(() => startMatch())}
-              onStartRoyale={(rounds) => wrap(() => startRoyale(rounds))}
-              onAccept={() => wrap(acceptMatch)}
-              onDecline={() => wrap(declineMatch)}
-              onCopy={() =>
-                wrap(async () => {
-                  if (!state.roomCode) return;
-                  await navigator.clipboard.writeText(state.roomCode);
-                  addToast("Code Copied");
-                })
-              }
-              onLeaveRoom={() => wrap(leaveRoom)}
+              onStartMatch={() => startMatch()}
+              onStartRoyale={startRoyale}
+              onAccept={acceptMatch}
+              onDecline={declineMatch}
+              onCopy={async () => {
+                if (!state.roomCode) return;
+                await navigator.clipboard.writeText(state.roomCode);
+                addToast("Code Copied");
+              }}
+              onLeaveRoom={leaveRoom}
             />
           </div>
         )}
@@ -308,9 +327,9 @@ export default function App() {
           <div className="h-full overflow-y-auto w-full">
             <GameOver
               state={state}
-              onRematch={() => wrap(requestRematch)}
-              onReturnToLobby={() => wrap(returnToLobby)}
-              onLeaveRoom={() => wrap(leaveRoom)}
+              onRematch={requestRematch}
+              onReturnToLobby={returnToLobby}
+              onLeaveRoom={leaveRoom}
             />
           </div>
         )}

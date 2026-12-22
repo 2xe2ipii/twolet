@@ -1,80 +1,54 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type { SoundKey } from "../state/roomClient";
+import { createSoundEngine } from "../utils/soundEngine";
+import { parseSoundSettings } from "../utils/soundSettings";
+import type { SoundSettings } from "../utils/soundSettings";
 
-type SfxKey = "click" | "point" | "win" | "lose";
-
-function playAudioClip(audio: HTMLAudioElement, volume: number) {
-  audio.currentTime = 0;
-  audio.volume = Math.min(1, Math.max(0, volume));
-  audio.play().catch(() => {});
-}
+const STORAGE_KEY = "wr_sound";
 
 export function useAudio() {
-  const [sfxMuted, setSfxMuted] = useState(false);
-  const [musicMuted, setMusicMuted] = useState(false);
-  const [sfxVol, setSfxVol] = useState(0.7);
-  const [musicVol, setMusicVol] = useState(0.35);
-  const [audioArmed, setAudioArmed] = useState(false);
-
-  const sfxRef = useRef<Record<SfxKey, HTMLAudioElement> | null>(null);
-  const musicRef = useRef<HTMLAudioElement | null>(null);
-  const stateRef = useRef({ sfxMuted, musicMuted, sfxVol, musicVol });
+  const [engine] = useState(createSoundEngine);
+  const [settings, setSettings] = useState(() =>
+    parseSoundSettings(localStorage.getItem(STORAGE_KEY))
+  );
+  const { sfxMuted, sfxVol } = settings;
 
   useEffect(() => {
-    stateRef.current = { sfxMuted, musicMuted, sfxVol, musicVol };
-    if (musicRef.current) {
-      musicRef.current.volume = musicMuted
-        ? 0
-        : Math.min(1, Math.max(0, musicVol));
-    }
-  }, [sfxMuted, musicMuted, sfxVol, musicVol]);
+    engine.setVolume(sfxMuted ? 0 : sfxVol);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  }, [engine, settings, sfxMuted, sfxVol]);
 
+  useEffect(() => () => engine.dispose(), [engine]);
+
+  const armAudio = useCallback(() => engine.start(), [engine]);
+  const playSfx = useCallback(
+    (key: SoundKey) => void engine.play(key),
+    [engine]
+  );
+
+  // Every button and slider clicks, without each one having to ask for it.
+  // Capture, because some buttons stop their click from travelling further.
   useEffect(() => {
-    sfxRef.current = {
-      click: new Audio("/click.mp3"),
-      point: new Audio("/point.mp3"),
-      win: new Audio("/win.mp3"),
-      lose: new Audio("/lose.mp3"),
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as Element;
+      // The hidden submit button is "clicked" by Enter; App handles that sound.
+      if (!target.closest('button:not([type="submit"]), input[type="range"]'))
+        return;
+      armAudio();
+      // Wait for the click to take effect, so turning sound on is heard.
+      setTimeout(() => playSfx("click"));
     };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [armAudio, playSfx]);
 
-    Object.values(sfxRef.current).forEach((a) => (a.preload = "auto"));
-
-    musicRef.current = new Audio("/bg.mp3");
-    musicRef.current.loop = true;
-    musicRef.current.preload = "auto";
-
-    return () => {
-      Object.values(sfxRef.current || {}).forEach((a) => a.pause());
-      musicRef.current?.pause();
-    };
-  }, []);
-
-  const armAudio = useCallback(() => {
-    if (audioArmed) return;
-    setAudioArmed(true);
-    const m = musicRef.current;
-    if (m) {
-      m.volume = stateRef.current.musicMuted ? 0 : stateRef.current.musicVol;
-      m.play().catch(() => {});
-    }
-  }, [audioArmed]);
-
-  const playSfx = useCallback((k: SfxKey) => {
-    if (stateRef.current.sfxMuted) return;
-    const a = sfxRef.current?.[k];
-    if (a) {
-      playAudioClip(a, stateRef.current.sfxVol);
-    }
-  }, []);
+  const change = (patch: Partial<SoundSettings>) =>
+    setSettings((current) => ({ ...current, ...patch }));
 
   return {
-    sfxMuted,
-    setSfxMuted,
-    musicMuted,
-    setMusicMuted,
-    sfxVol,
-    setSfxVol,
-    musicVol,
-    setMusicVol,
+    ...settings,
+    setSfxMuted: (v: boolean) => change({ sfxMuted: v }),
+    setSfxVol: (v: number) => change({ sfxVol: v }),
     armAudio,
     playSfx,
   };

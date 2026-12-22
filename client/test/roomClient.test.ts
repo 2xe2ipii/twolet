@@ -300,6 +300,7 @@ describe("roomClient: Duel Sprint & Blitz Match flow and effects", () => {
       { entryId: 101 }
     );
     state = fail.state;
+    assert.deepEqual(fail.effects, [{ type: "playSfx", sound: "wrong" }]);
     assert.equal(state.battleLog[1].by, "me");
     assert.equal(state.battleLog[1].rawText, "ax");
     assert.equal(state.battleLog[1].text, "ax (Too short)");
@@ -388,6 +389,27 @@ describe("roomClient: Royale unified roomPlayers and Rejoin hydration", () => {
     assert.equal(isSelfPlayer(over.state, over.state.roomPlayers[1]), true);
   });
 
+  it("ends a Royale with a sound that matches your result", () => {
+    const { state } = joinDuelRoom("p1", GAME_MODES.ROYALE);
+    const endSound = (mine: number, theirs: number, forfeit = false) =>
+      applyServerEvent(state, {
+        type: "match_over",
+        payload: {
+          forfeit,
+          leaderboard: [
+            { id: "sock-1", key: "k1", name: "Alice", score: mine },
+            { id: "sock-2", key: "k2", name: "Bob", score: theirs },
+          ],
+        },
+      }).effects;
+    assert.deepEqual(endSound(9, 4), [{ type: "playSfx", sound: "win" }]);
+    assert.deepEqual(endSound(4, 9), [{ type: "playSfx", sound: "lose" }]);
+    assert.deepEqual(endSound(4, 4), [{ type: "playSfx", sound: "round" }]);
+    assert.deepEqual(endSound(9, 4, true), [
+      { type: "playSfx", sound: "lose" },
+    ]);
+  });
+
   it("hydrates Match state on sync_state and restores phase deadline on match_resumed", () => {
     let { state } = joinDuelRoom();
     state = applyServerEvent(state, {
@@ -426,14 +448,17 @@ describe("roomClient: Royale unified roomPlayers and Rejoin hydration", () => {
         makePlayer({ id: "sock-2", key: "k2", name: "Bob" }),
       ],
     };
-    state = applyServerEvent(state, {
+    const theirs = applyServerEvent(state, {
       type: "royale_submission",
       payload: { playerId: "sock-2", points: 10 },
-    }).state;
-    state = applyServerEvent(state, {
+    });
+    assert.deepEqual(theirs.effects, [{ type: "playSfx", sound: "rival" }]);
+    const mine = applyServerEvent(theirs.state, {
       type: "royale_submission",
       payload: { playerId: "sock-1", points: 8, word: "scale" },
-    }).state;
+    });
+    assert.deepEqual(mine.effects, [{ type: "playSfx", sound: "point" }]);
+    state = mine.state;
     assert.deepEqual(
       state.battleLog.map((e) => e.text),
       ["Bob: Finished (+10)", "Alice: SCALE (+8)"]
