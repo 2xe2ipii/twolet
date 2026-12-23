@@ -67,6 +67,7 @@ function buildDictionary({
 }
 
 module.exports = {
+  readWords,
   buildDictionary,
   ...buildDictionary({
     words: readWords("dictionary-words.txt"),

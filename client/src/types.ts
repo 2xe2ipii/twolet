@@ -133,6 +133,12 @@ export interface RoundResultData {
   round?: number;
 }
 
+/** A player's ways into a Room or the queue, which all need an allowed name. */
+export type WayIn =
+  | { type: "createRoom"; mode: GameMode; playerName: string }
+  | { type: "joinRoom"; code: string; playerName: string }
+  | { type: "joinQueue"; playerName: string };
+
 export interface GameState {
   phase: GamePhase;
   mySocketId: string | null;
@@ -161,6 +167,10 @@ export interface GameState {
   /** What losing the connection ended, until the player has been told. */
   lostOffline: "search" | "matchOffer" | null;
   pendingMatch: PendingMatch | null;
+  /** The last name the server checked, and whether players may use it. */
+  nameCheck: { name: string; allowed: boolean } | null;
+  /** What to do once the server allows the player's name. */
+  afterNameCheck: WayIn | null;
 
   // Round Progress (Royale & Duel Blitz)
   currentRound: number;

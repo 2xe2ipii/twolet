@@ -6,10 +6,17 @@ A word is real if it is in `dictionary-words.txt` or `added-words.txt`, and not 
 | ---------------------- | ---------------------------------------------------------- | -------------- |
 | `added-words.txt`      | Words the dictionary is missing                            | Yes            |
 | `blocked-words.txt`    | Slurs, rejected as "Not a word"                            | Yes            |
+| `allowed-names.txt`    | Blocked words that are fine in a player's name             | Yes            |
 | `dictionary-words.txt` | The dictionary                                             | No, rebuild it |
 | `everyday-words.txt`   | Common words, which decide which **Letter Pairs** are fair | No             |
 
 To add or block a word, edit that one file. The rules for what belongs in it are at the top.
+
+## Player names
+
+A player's name can't contain a blocked word, even one disguised with accents, look-alike numbers and symbols, spaces or repeated letters. Only whole words count, so "Raccoon" is fine, but a slur stuck to other letters gets through. `server/src/playerNames.js` applies these rules.
+
+If a blocked word is also a real name, like "Hebe", add it to `allowed-names.txt`. It still isn't a word in a **Match**.
 
 ## Dictionary
 

@@ -20,6 +20,7 @@ import type {
   RematchStatus,
   RoomPlayer,
   Scores,
+  WayIn,
 } from "../types.ts";
 
 export type SoundKey =
@@ -155,6 +156,7 @@ export type ServerWireEvent =
   | { type: "joined_room"; payload: JoinRoomPayload }
   | { type: "rejoined_room"; payload: JoinRoomPayload }
   | { type: "rejoin_failed" }
+  | { type: "name_checked"; payload: { name: string; allowed: boolean } }
   | { type: "names_update"; payload: Names }
   | { type: "ready_status"; payload: ReadyStatus }
   | { type: "match_found"; payload: PendingMatch }
@@ -229,8 +231,7 @@ export type ServerWireEvent =
     };
 
 export type PlayerAction =
-  | { type: "createRoom"; mode: GameMode; playerName: string }
-  | { type: "joinRoom"; code: string; playerName: string }
+  | WayIn
   | {
       type: "updateRoomSettings";
       mode?: GameMode;
@@ -240,10 +241,10 @@ export type PlayerAction =
   | { type: "startRoyale"; totalRounds: number }
   | { type: "leaveRoom" }
   | { type: "leaveMatch" }
-  | { type: "joinQueue" }
   | { type: "leaveQueue" }
   | { type: "acceptMatch" }
   | { type: "declineMatch" }
+  | { type: "checkName"; playerName: string }
   | { type: "setName"; playerName: string }
   | { type: "toggleReady" }
   | { type: "returnToLobby" }
@@ -256,6 +257,69 @@ const OPPONENT_TYPING_CLEAR_MS = 850;
 
 export function cleanPlayerName(name: string): string {
   return name.trim().replace(/\s+/g, " ").slice(0, 16);
+}
+
+/** Whether the server has refused this name, so the player must pick another. */
+export function isNameBlocked(
+  state: Pick<GameState, "nameCheck">,
+  playerName: string
+): boolean {
+  return (
+    state.nameCheck?.name === cleanPlayerName(playerName) &&
+    !state.nameCheck.allowed
+  );
+}
+
+function askAboutName(playerName: string): RoomClientEffect[] {
+  const name = cleanPlayerName(playerName);
+  return name ? [{ type: "emit", event: "check_name", payload: { name } }] : [];
+}
+
+/** Gets the player in, once the server has allowed their name. */
+function takeWayIn(state: GameState, wayIn: WayIn): RoomTransition {
+  const name = cleanPlayerName(wayIn.playerName);
+  if (state.nameCheck?.name !== name) {
+    return {
+      state: { ...state, afterNameCheck: wayIn },
+      effects: askAboutName(name),
+    };
+  }
+  const next = { ...state, afterNameCheck: null };
+  if (!state.nameCheck.allowed) {
+    return {
+      state: next,
+      effects: [{ type: "toast", message: "Pick another name!" }],
+    };
+  }
+  switch (wayIn.type) {
+    case "createRoom":
+      return {
+        state: next,
+        effects: [
+          {
+            type: "emit",
+            event: "create_room",
+            payload: { mode: wayIn.mode, name },
+          },
+        ],
+      };
+    case "joinRoom":
+      return {
+        state: next,
+        effects: [
+          {
+            type: "emit",
+            event: "join_room",
+            payload: { code: wayIn.code, name },
+          },
+        ],
+      };
+    case "joinQueue":
+      return {
+        state: { ...next, inQueue: true, lostOffline: null },
+        effects: [{ type: "emit", event: "join_queue" }],
+      };
+  }
 }
 
 export function normalizeWireMode(mode?: string): GameMode {
@@ -305,6 +369,8 @@ export function createInitialRoomState(): GameState {
     inQueue: false,
     lostOffline: null,
     pendingMatch: null,
+    nameCheck: null,
+    afterNameCheck: null,
     matchSettings: null,
     settingsLimits: null,
     maxPlayersByMode: null,
@@ -329,6 +395,8 @@ function resetRoomSession(state: GameState): GameState {
     // while an old Room was failing to Rejoin, and any Match Offer it led to.
     inQueue: state.inQueue,
     pendingMatch: state.pendingMatch,
+    nameCheck: state.nameCheck,
+    afterNameCheck: state.afterNameCheck,
     matchWins: state.matchWins,
   };
 }
@@ -505,6 +573,7 @@ export function applyServerEvent(
           ...state,
           inQueue: false,
           pendingMatch: null,
+          afterNameCheck: null,
           lostOffline: state.pendingMatch
             ? "matchOffer"
             : state.inQueue
@@ -558,6 +627,14 @@ export function applyServerEvent(
         state: resetRoomSession(state),
         effects: [{ type: "clearSession" }],
       };
+
+    case "name_checked": {
+      const next = { ...state, nameCheck: event.payload };
+      const wayIn = state.afterNameCheck;
+      return wayIn && cleanPlayerName(wayIn.playerName) === event.payload.name
+        ? takeWayIn(next, wayIn)
+        : { state: next, effects: [] };
+    }
 
     case "names_update":
       if (!inRoom) return { state, effects: [] };
@@ -1081,31 +1158,9 @@ export function applyPlayerAction(
 ): RoomTransition {
   switch (action.type) {
     case "createRoom":
-      return {
-        state,
-        effects: [
-          {
-            type: "emit",
-            event: "create_room",
-            payload: {
-              mode: action.mode,
-              name: cleanPlayerName(action.playerName),
-            },
-          },
-        ],
-      };
-
     case "joinRoom":
-      return {
-        state,
-        effects: [
-          {
-            type: "emit",
-            event: "join_room",
-            payload: { code: action.code, name: action.playerName },
-          },
-        ],
-      };
+    case "joinQueue":
+      return takeWayIn(state, action);
 
     case "updateRoomSettings":
       if (!state.roomCode) return { state, effects: [] };
@@ -1188,12 +1243,6 @@ export function applyPlayerAction(
       return applyPlayerAction(state, { type: "leaveRoom" });
     }
 
-    case "joinQueue":
-      return {
-        state: { ...state, inQueue: true, lostOffline: null },
-        effects: [{ type: "emit", event: "join_queue" }],
-      };
-
     case "leaveQueue":
       return {
         state: { ...state, inQueue: false },
@@ -1225,6 +1274,9 @@ export function applyPlayerAction(
           },
         ],
       };
+
+    case "checkName":
+      return { state, effects: askAboutName(action.playerName) };
 
     case "setName": {
       const name = cleanPlayerName(action.playerName);

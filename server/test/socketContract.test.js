@@ -140,4 +140,42 @@ describe("socket.js wire contracts", () => {
 
     guest.send("leave_room", { roomCode });
   });
+
+  it("gives players with a blocked name a default one", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const { connect } = createFakeSocketServer();
+    const host = connect("named-host");
+    const guest = connect("named-guest");
+
+    host.send("create_room", { mode: MODES.DUEL, name: "r3tard" });
+    const { code } = host
+      .events()
+      .find((e) => e.event === "room_created").payload;
+    guest.send("join_room", { code, name: "f a g" });
+    const names = () => RoomManager.getRoom(code).players.map((p) => p.name);
+    assert.deepEqual(names(), ["Player 1", "Player 2"]);
+
+    const { playerKey } = guest
+      .events()
+      .find((e) => e.event === "joined_room").payload;
+    guest.send("set_name", { roomCode: code, playerKey, name: "Bea" });
+    guest.send("set_name", { roomCode: code, playerKey, name: "retard" });
+    assert.deepEqual(names(), ["Player 1", "Bea"]);
+
+    host.send("leave_room", { roomCode: code });
+    guest.send("leave_room", { roomCode: code });
+  });
+
+  it("tells a player whether they can use a name", () => {
+    const { connect } = createFakeSocketServer();
+    const player = connect("name-typer");
+
+    player.send("check_name", { name: "Ada" });
+    player.send("check_name", { name: "retard" });
+    player.send("check_name", null);
+    assert.deepEqual(player.events(), [
+      { event: "name_checked", payload: { name: "Ada", allowed: true } },
+      { event: "name_checked", payload: { name: "retard", allowed: false } },
+    ]);
+  });
 });

@@ -35,6 +35,7 @@ const {
 } = require("./match");
 
 const { randId, generateRoomCode } = require("./utils");
+const { usablePlayerName } = require("./playerNames");
 
 const rooms = Object.create(null);
 const matchOffers = Object.create(null); // Quick Match Offers waiting for both accepts
@@ -57,11 +58,6 @@ const clearAllTimers = (room) => {
   if (!room) return;
   clearWakeTimer(room);
 };
-
-const cleanPlayerName = (name) =>
-  String(name || "")
-    .trim()
-    .slice(0, 16);
 
 const normalizeMode = (raw) => {
   if (raw === MODES.ROYALE) return MODES.ROYALE;
@@ -463,7 +459,7 @@ const createHostRoom = (io, socket, { mode = MODES.DUEL, name } = {}) => {
   const defaultName = validMode === MODES.ROYALE ? "Host" : "Player 1";
   const host = createPlayerEntry(
     socket.id,
-    cleanPlayerName(name) || defaultName
+    usablePlayerName(name) || defaultName
   );
 
   room.players.push(host);
@@ -550,7 +546,7 @@ const joinRoomByCode = (io, socket, rawCode, username) => {
 
   const player = createPlayerEntry(
     socket.id,
-    cleanPlayerName(username) || `Player ${room.players.length + 1}`
+    usablePlayerName(username) || `Player ${room.players.length + 1}`
   );
 
   room.players.push(player);
@@ -1060,7 +1056,7 @@ const setPlayerName = (io, room, playerKey, name) => {
   if (!room) return;
   const namesLocked = isMatchActive(room) && !isQuickMatchCountdown(room);
   if (namesLocked) return;
-  const clean = cleanPlayerName(name);
+  const clean = usablePlayerName(name);
   if (!clean) return;
   const p = getPlayerByKey(room, playerKey);
   if (!p) return;
