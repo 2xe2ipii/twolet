@@ -50,6 +50,10 @@ export function Cutout({
   );
 }
 
+/** Roughly how wide a line of tiles is, in multiples of its font size. */
+const ransomLineWidth = (tiles: number, spaces: number) =>
+  Math.max(1, tiles * 1.78 + spaces * 0.55 + 0.6);
+
 export function Ransom({
   text,
   size = "text-3xl",
@@ -87,10 +91,7 @@ export function Ransom({
   if (singleLine) {
     const nonSpaceCount = words.reduce((sum, w) => sum + w.length, 0);
     const spaceCount = Math.max(0, words.length - 1);
-    const effectiveUnits = Math.max(
-      1,
-      nonSpaceCount * 1.78 + spaceCount * 0.55 + 0.6
-    );
+    const effectiveUnits = ransomLineWidth(nonSpaceCount, spaceCount);
     return (
       <span
         className={`block w-full [container-type:inline-size] ${className}`}
@@ -135,6 +136,57 @@ export function Ransom({
           ))}
         </span>
       ))}
+    </span>
+  );
+}
+
+const MAX_TILES_PER_LINE = 12;
+
+/**
+ * One word of any length, always inside its container: it shrinks to fit, and
+ * a long word breaks into even lines so its letters stay readable.
+ */
+export function RansomWord({
+  text,
+  maxSize,
+}: {
+  text: string;
+  maxSize: string;
+}) {
+  const chars = [...text];
+  const lineCount = Math.ceil(chars.length / MAX_TILES_PER_LINE);
+  const perLine = Math.ceil(chars.length / lineCount);
+  const lines = Array.from({ length: lineCount }, (_, i) =>
+    chars.slice(i * perLine, (i + 1) * perLine)
+  );
+
+  return (
+    <span className="block w-full [container-type:inline-size]">
+      <span
+        className="flex flex-col items-center gap-[0.3em] py-1"
+        aria-label={text}
+        style={{
+          fontSize: `min(100cqi / ${ransomLineWidth(perLine, 0).toFixed(2)}, ${maxSize})`,
+        }}
+      >
+        {lines.map((line, i) => (
+          <span key={i} className="flex items-center gap-[0.16em]">
+            {line.map((ch, j) =>
+              ch === " " ? (
+                <span key={j} className="w-[0.55em]" />
+              ) : (
+                <Cutout
+                  key={j}
+                  ch={ch}
+                  index={i * perLine + j}
+                  size=""
+                  pad="px-[0.28em] py-[0.16em]"
+                />
+              )
+            )}
+          </span>
+        ))}
+      </span>
     </span>
   );
 }
