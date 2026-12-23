@@ -6,6 +6,7 @@ import { useAudio } from "./hooks/useAudio";
 import { useCountdownTicks } from "./hooks/useCountdownTicks";
 import { ToastContainer } from "./components/ui/Toast";
 import { useToast } from "./hooks/useToast";
+import { useOffline } from "./hooks/useOffline";
 import { SoundButton } from "./components/ui/SoundButton";
 import { SoundPanel } from "./components/ui/SoundPanel";
 import { GameHUD } from "./components/game/GameHUD";
@@ -26,6 +27,7 @@ export default function App() {
 
   const { playSfx, armAudio, ...audioProps } = useAudio();
   const { toasts, addToast } = useToast();
+  const offline = useOffline();
 
   const {
     state,
@@ -192,6 +194,15 @@ export default function App() {
       className="fixed inset-0 kraft-board text-neutral-900 font-sans overflow-hidden flex flex-col"
     >
       <ToastContainer toasts={toasts} />
+
+      {offline && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[9999] w-[92vw] max-w-sm px-4 py-2.5 bg-[#FFE066] text-neutral-900 border-2 border-neutral-900 shadow-[3px_4px_0_rgba(0,0,0,.3)] text-sm font-bold text-center pointer-events-none"
+        >
+          Waking Twolet up... this can take a minute.
+        </div>
+      )}
 
       <form
         onSubmit={handleGlobalSubmit}
