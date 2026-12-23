@@ -88,23 +88,25 @@ body {
 }
 
 /* Native modal dialog scroll containment & backdrop */
-dialog.collage-dialog {
-  margin: auto;
-  padding: 0;
-  border: none;
-  background: transparent;
-  max-width: calc(100vw - 2rem);
-  overflow: visible;
-}
+@layer components {
+  dialog.collage-dialog {
+    margin: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    width: calc(100vw - 2rem);
+    overflow: visible;
+  }
 
-dialog.collage-dialog:modal {
-  overscroll-behavior: contain;
-}
+  dialog.collage-dialog:modal {
+    overscroll-behavior: contain;
+  }
 
-dialog.collage-dialog::backdrop {
-  background: rgba(29, 22, 17, 0.58);
-  overflow: hidden;
-  overscroll-behavior: contain;
+  dialog.collage-dialog::backdrop {
+    background: rgba(29, 22, 17, 0.58);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
 }
 
 /* Custom paper-styled scrollbar */
@@ -145,13 +147,14 @@ dialog.collage-dialog::backdrop {
   }
 }
 
+/* Movement is in % so small and large Owlets move in proportion. */
 @keyframes owlet-bob {
   0%,
   100% {
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-4px);
+    transform: translateY(-2.8%);
   }
 }
 
@@ -161,10 +164,10 @@ dialog.collage-dialog::backdrop {
     transform: translateY(0) scale(1, 1) rotate(0deg);
   }
   35% {
-    transform: translateY(-5px) scale(0.97, 1.04) rotate(-2deg);
+    transform: translateY(-3.4%) scale(0.97, 1.04) rotate(-2deg);
   }
   65% {
-    transform: translateY(-2px) scale(1.02, 0.98) rotate(2deg);
+    transform: translateY(-1.4%) scale(1.02, 0.98) rotate(2deg);
   }
 }
 
@@ -173,13 +176,13 @@ dialog.collage-dialog::backdrop {
     transform: translate(0, 0);
   }
   25% {
-    transform: translate(-3px, 1px);
+    transform: translate(-2.1%, 0.7%);
   }
   50% {
-    transform: translate(3px, -1px);
+    transform: translate(2.1%, -0.7%);
   }
   75% {
-    transform: translate(-2px, -1px);
+    transform: translate(-1.4%, -0.7%);
   }
   100% {
     transform: translate(0, 0);
@@ -195,7 +198,7 @@ dialog.collage-dialog::backdrop {
     transform: translateY(0) scale(1.08, 0.92);
   }
   60% {
-    transform: translateY(-16px) scale(0.95, 1.05);
+    transform: translateY(-11%) scale(0.95, 1.05);
   }
 }
 
@@ -212,10 +215,10 @@ dialog.collage-dialog::backdrop {
 @keyframes owlet-slump {
   0%,
   100% {
-    transform: scale(1, 0.94) translateY(3px);
+    transform: scale(1, 0.94) translateY(2.1%);
   }
   50% {
-    transform: scale(1, 0.9) translateY(5px);
+    transform: scale(1, 0.9) translateY(3.4%);
   }
 }
 
@@ -225,6 +228,6 @@ dialog.collage-dialog::backdrop {
     transform: translateY(0) rotate(-3deg);
   }
   50% {
-    transform: translateY(-8px) rotate(3deg);
+    transform: translateY(-5.5%) rotate(3deg);
   }
 }

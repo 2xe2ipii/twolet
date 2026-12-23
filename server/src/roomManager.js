@@ -95,6 +95,12 @@ const getPlayerByKey = (room, key) =>
 
 const socketIdOfKey = (room, key) => getPlayerByKey(room, key)?.id || null;
 
+const WIRE_MODE_BY_MATCH_MODE = {
+  [MATCH_MODES.DUEL]: MODES.DUEL,
+  [MATCH_MODES.DUEL_BLITZ]: MODES.DUEL_BLITZ,
+  [MATCH_MODES.ROYALE]: MODES.ROYALE,
+};
+
 const createPlayerEntry = (id, name, overrides = {}) => ({
   id,
   key: randId(18),
@@ -109,7 +115,7 @@ const createPlayerEntry = (id, name, overrides = {}) => ({
 // Duel seat/role helpers derived from unified players array
 const duelOrderKeys = (room) => {
   const snap = getMatchSnapshot(room?.match);
-  if (snap && isDuelMode(room.mode)) {
+  if (snap && isDuelMode(WIRE_MODE_BY_MATCH_MODE[snap.mode])) {
     return [snap.players[0]?.key || null, snap.players[1]?.key || null];
   }
   return [room.players[0]?.key || null, room.players[1]?.key || null];
@@ -190,6 +196,13 @@ const computePhase = (room) => {
 const isMatchActive = (room) =>
   Boolean(getMatchSnapshot(room?.match)?.isActive);
 
+// Match Settings are fixed only while a Match is active. After Match Over the
+// Host is configuring the next Match, so the Room's own settings apply.
+const currentSettings = (room) => {
+  const snap = getMatchSnapshot(room.match);
+  return snap?.isActive ? snap.settings : room.settings;
+};
+
 // -------------------- Host & Broadcast Helpers --------------------
 
 const getNextHost = (room) => {
@@ -233,7 +246,8 @@ const serializePlayers = (room) => {
       name: p.name,
       score: mp ? mp.score : 0,
       isHost: p.key === room.hostKey,
-      connected: mp ? mp.connected : p.connected,
+      connected: p.connected,
+      forfeited: mp ? mp.forfeited : false,
       inLobby: p.inLobby,
       ready: p.ready,
       rematchRequested: p.rematchRequested,
@@ -246,6 +260,15 @@ const serializePlayers = (room) => {
   });
 };
 
+const serializeLeaderboard = (room, leaderboard) =>
+  leaderboard.map((entry) => ({
+    id: socketIdOfKey(room, entry.playerKey),
+    key: entry.playerKey,
+    name: entry.name,
+    score: entry.score,
+    forfeited: entry.forfeited,
+  }));
+
 const serializeClaimedWords = (room, claimedWords) =>
   (claimedWords || []).map((c) => ({
     word: c.word,
@@ -257,7 +280,7 @@ const serializeClaimedWords = (room, claimedWords) =>
 const buildRoomStatePayload = (room) => {
   const snap = getMatchSnapshot(room.match);
   const phase = computePhase(room);
-  const activeSettings = snap ? snap.settings : room.settings;
+  const activeSettings = currentSettings(room);
 
   return {
     code: room.code,
@@ -304,16 +327,20 @@ const buildSyncStatePayload = (room, player) => {
     rawPhase === PHASES.GAME_OVER && !room.isQuickMatch && player.inLobby
       ? PHASES.LOBBY
       : rawPhase;
-  const isDuel = isDuelMode(room.mode);
+  // The Host may already be setting up the next Match, so a player still on
+  // Match Over gets the finished Match's own mode, settings and names.
+  const finished = phase === PHASES.GAME_OVER ? snap : null;
+  const mode = finished ? WIRE_MODE_BY_MATCH_MODE[finished.mode] : room.mode;
+  const isDuel = isDuelMode(mode);
   const role = isDuel ? roleOfKey(room, player.key) : null;
   const myMatchPlayer = snap
     ? snap.players.find((p) => p.key === player.key)
     : null;
-  const activeSettings = snap ? snap.settings : room.settings;
+  const activeSettings = finished ? finished.settings : currentSettings(room);
 
   return {
     code: room.code,
-    mode: room.mode,
+    mode,
     isQuickMatch: room.isQuickMatch,
     hostKey: room.hostKey,
     hostId: room.hostId,
@@ -327,7 +354,9 @@ const buildSyncStatePayload = (room, player) => {
     totalRounds: activeSettings.rounds ?? 0,
     ...(isDuel
       ? {
-          names: duelNames(room),
+          names: finished
+            ? { p1: finished.players[0].name, p2: finished.players[1].name }
+            : duelNames(room),
           scores: duelScores(room),
           ready: duelReady(room),
           rematch: duelRematch(room),
@@ -342,6 +371,9 @@ const buildSyncStatePayload = (room, player) => {
     winningWord: snap ? snap.winningWord : "",
     winningPoints: snap ? snap.winningPoints : null,
     draw: Boolean(snap && snap.draw),
+    ...(finished?.leaderboard
+      ? { leaderboard: serializeLeaderboard(room, finished.leaderboard) }
+      : {}),
     preEndsAt: phase === PHASES.PRE ? snap.phaseEndsAt : null,
     pickEndsAt: phase === PHASES.PICKING ? snap.phaseEndsAt : null,
     roundEndsAt: phase === PHASES.RACING ? snap.phaseEndsAt : null,
@@ -349,7 +381,7 @@ const buildSyncStatePayload = (room, player) => {
     roundResult:
       phase === PHASES.ROUND_RESULT && snap?.roundResult
         ? isDuel
-          ? room.mode === MODES.DUEL_BLITZ
+          ? mode === MODES.DUEL_BLITZ
             ? {
                 winnerRole: null,
                 word: null,
@@ -374,7 +406,7 @@ const buildSyncStatePayload = (room, player) => {
     pausedRemainingMs: snap ? snap.pausedRemainingMs : null,
     lockedLetter: myMatchPlayer ? myMatchPlayer.pickedLetter : null,
     letters: snap ? snap.letterPair : [],
-    ...(room.mode === MODES.DUEL_BLITZ
+    ...(mode === MODES.DUEL_BLITZ
       ? { claimedWords: serializeClaimedWords(room, snap?.claimedWords) }
       : {}),
   };
@@ -442,6 +474,20 @@ const createHostRoom = (io, socket, { mode = MODES.DUEL, name } = {}) => {
 const createRoyaleRoom = (io, socket, name) =>
   createHostRoom(io, socket, { mode: MODES.ROYALE, name });
 
+// Players who leave or drop stay listed after Match Over. A newcomer replaces
+// just enough of them to fit under maxPlayers, starting with anyone who
+// Forfeited since they can't Rejoin anyway.
+const makeRoomForNewcomer = (room) => {
+  const excess = room.players.length + 1 - room.settings.maxPlayers;
+  if (excess <= 0) return;
+  const forfeited = (p) => isPlayerForfeited(room.match, p.key);
+  const removed = room.players
+    .filter((p) => !p.connected)
+    .sort((a, b) => forfeited(b) - forfeited(a))
+    .slice(0, excess);
+  room.players = room.players.filter((p) => !removed.includes(p));
+};
+
 const joinRoomByCode = (io, socket, rawCode, username) => {
   const room = getRoom(rawCode);
   if (!room) {
@@ -482,6 +528,8 @@ const joinRoomByCode = (io, socket, rawCode, username) => {
     socket.emit("error_message", "Room is full");
     return false;
   }
+
+  makeRoomForNewcomer(room);
 
   const player = createPlayerEntry(
     socket.id,
@@ -718,16 +766,25 @@ const emitRoyaleMessage = (io, code, room, msg) => {
         playerId: socketIdOfKey(room, msg.payload.playerKey),
       });
       break;
-    case "Finish":
-      target.emit("royale_submission", {
+    case "Finish": {
+      const payload = {
         playerId: socketIdOfKey(room, msg.payload.playerKey),
         points: msg.payload.points,
         basePoints: msg.payload.basePoints,
         lengthBonus: msg.payload.lengthBonus,
         rank: msg.payload.rank,
-        word: msg.payload.word,
-      });
+      };
+      // Only the finisher gets their word back; others see it at Round Result.
+      for (const p of getConnectedPlayers(room)) {
+        io.to(p.id).emit(
+          "royale_submission",
+          p.key === msg.payload.playerKey
+            ? { ...payload, word: msg.payload.word }
+            : payload
+        );
+      }
       break;
+    }
     case "RoundResult":
       target.emit("round_result", {
         winnerName: msg.payload.winnerName,
@@ -738,12 +795,7 @@ const emitRoyaleMessage = (io, code, room, msg) => {
       break;
     case "MatchOver": {
       const payload = {
-        leaderboard: msg.payload.leaderboard.map((entry) => ({
-          id: socketIdOfKey(room, entry.playerKey),
-          key: entry.playerKey,
-          name: entry.name,
-          score: entry.score,
-        })),
+        leaderboard: serializeLeaderboard(room, msg.payload.leaderboard),
         draw: Boolean(msg.payload.draw),
       };
       if (msg.payload.forfeit) {
@@ -1356,7 +1408,6 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
   socket.join(room.code);
   transferHostIfNeeded(io, room);
 
-  const matchSnap = getMatchSnapshot(room.match);
   socket.emit("rejoined_room", {
     code: room.code,
     mode: room.mode,
@@ -1364,7 +1415,7 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
     playerKey: player.key,
     hostKey: room.hostKey,
     hostId: room.hostId,
-    settings: matchSnap ? matchSnap.settings : room.settings,
+    settings: currentSettings(room),
     isQuickMatch: room.isQuickMatch,
   });
 

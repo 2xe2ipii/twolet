@@ -5,12 +5,8 @@ import { Tape } from "./CollagePrimitives";
 interface Props {
   sfxMuted: boolean;
   setSfxMuted: (v: boolean) => void;
-  musicMuted: boolean;
-  setMusicMuted: (v: boolean) => void;
   sfxVol: number;
   setSfxVol: (v: number) => void;
-  musicVol: number;
-  setMusicVol: (v: number) => void;
   onClose: () => void;
 }
 
@@ -54,7 +50,7 @@ export function SoundPanel({ onClose, ...p }: Props) {
         pressedOutsideRef.current = false;
       }}
       onClick={(e) => e.stopPropagation()}
-      className="collage-dialog w-full max-w-md"
+      className="collage-dialog max-w-sm"
     >
       <div className="relative bg-[#FFFDF7] border-2 border-neutral-900 shadow-[5px_6px_0_rgba(0,0,0,.35)] p-6 text-neutral-900 rotate-[0.8deg]">
         <Tape className="-top-3 left-6 rotate-[-12deg]" />
@@ -78,22 +74,13 @@ export function SoundPanel({ onClose, ...p }: Props) {
           </button>
         </div>
 
-        <div className="space-y-6">
-          <VolumeControl
-            label="Music"
-            muted={p.musicMuted}
-            vol={p.musicVol}
-            onToggle={() => p.setMusicMuted(!p.musicMuted)}
-            onChange={p.setMusicVol}
-          />
-          <VolumeControl
-            label="SFX"
-            muted={p.sfxMuted}
-            vol={p.sfxVol}
-            onToggle={() => p.setSfxMuted(!p.sfxMuted)}
-            onChange={p.setSfxVol}
-          />
-        </div>
+        <VolumeControl
+          label="Effects"
+          muted={p.sfxMuted}
+          vol={p.sfxVol}
+          onToggle={() => p.setSfxMuted(!p.sfxMuted)}
+          onChange={p.setSfxVol}
+        />
       </div>
     </dialog>
   );
@@ -117,7 +104,7 @@ function VolumeControl({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <div className="font-bold text-neutral-900 font-typewriter uppercase tracking-wider">
+        <div className="font-bold text-neutral-900 font-sans uppercase tracking-wider">
           {label}
         </div>
         <button

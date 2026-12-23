@@ -2,6 +2,8 @@ import { getDuelPerspective } from "../../types";
 import {
   canRequestRematch,
   canReturnToLobby,
+  getMatchResult,
+  getRoyaleStandings,
   isOpponentConnected,
   isSelfPlayer,
 } from "../../state/roomClient";
@@ -10,6 +12,8 @@ import { Crown, Medal, Scale } from "lucide-react";
 import { Owlet } from "../ui/Owlet";
 import { OWLET_LINES } from "../../utils/owletPose";
 import { PaperCard, Ransom, Tape, TornBubble } from "../ui/CollagePrimitives";
+
+const RESULT_POSE = { win: "gloat", lose: "sulk", draw: "smug" } as const;
 
 export function GameOver({
   state,
@@ -22,19 +26,19 @@ export function GameOver({
   onReturnToLobby: () => void;
   onLeaveRoom: () => void;
 }) {
+  const result = getMatchResult(state);
+  const owletPose = RESULT_POSE[result];
+
   // --- ROYALE MATCH OVER ---
   if (state.mode === "ROYALE") {
-    const sorted = [...state.roomPlayers].sort((a, b) => b.score - a.score);
-    const topScore = sorted[0]?.score || 0;
-    const winners = sorted.filter((p) => p.score === topScore);
-    const isDraw = state.matchDraw || winners.length > 1;
+    const { sorted, topScore, winners, isDraw } = getRoyaleStandings(state);
     const winnerNames = winners.map((w) => w.name).join(" & ");
-    const iWon = winners.some((w) => isSelfPlayer(state, w));
-    const owletPose = isDraw ? "smug" : iWon ? "gloat" : "sulk";
+    // The others may still be playing, so a player who left sees no winner yet.
+    const iLeft = state.selfForfeited;
 
     return (
       <div className="min-h-full flex flex-col items-center pt-6 px-4 pb-16">
-        <div className="text-center space-y-3 mb-7">
+        <div className="w-full max-w-xl text-center space-y-3 mb-7">
           <div className="flex items-center justify-center">
             <Owlet pose={owletPose} size={112} />
             <div className="-ml-2 -mt-5 max-w-[170px]">
@@ -45,16 +49,16 @@ export function GameOver({
           <div className="space-y-1.5">
             <div>
               <Ransom
-                text={isDraw ? "DRAW" : "WINNER"}
-                size="text-4xl sm:text-5xl"
-                pad="px-2 py-1.5"
+                text={iLeft ? "YOU LEFT" : isDraw ? "DRAW" : "WINNER"}
+                singleLine
+                maxSize="3rem"
               />
             </div>
             <div className="text-2xl md:text-3xl text-neutral-900 font-abril tracking-wide pt-1">
-              {winnerNames}
+              {iLeft ? "Standings when you left" : winnerNames}
             </div>
-            {isDraw && (
-              <div className="text-xs font-black uppercase tracking-[0.25em] text-neutral-700 font-typewriter tabular-nums">
+            {isDraw && !iLeft && (
+              <div className="text-xs font-black uppercase tracking-[0.25em] text-neutral-700 font-sans tabular-nums">
                 Tied at {topScore} {topScore === 1 ? "pt" : "pts"}
               </div>
             )}
@@ -62,27 +66,27 @@ export function GameOver({
         </div>
 
         {/* Leaderboard list */}
-        <div className="w-full max-w-2xl space-y-3">
+        <div className="w-full max-w-xl space-y-3">
           {sorted.map((p, idx) => {
             const isMe = isSelfPlayer(state, p);
-            const displayRank =
-              sorted.findIndex((s) => s.score === p.score) + 1;
 
             let bgColor = "bg-[#FFFDF7]";
             let icon = null;
 
-            if (displayRank === 1) {
+            if (p.rank === 1) {
               bgColor = "bg-[#FFE066]";
-              icon = <Crown size={18} className="text-neutral-900" />;
-            } else if (displayRank === 2) {
+              if (!iLeft) {
+                icon = <Crown size={18} className="text-neutral-900" />;
+              }
+            } else if (p.rank === 2) {
               bgColor = "bg-[#FFFDF7]";
               icon = <Medal size={18} className="text-neutral-600" />;
-            } else if (displayRank === 3) {
+            } else if (p.rank === 3) {
               bgColor = "bg-[#F7B2BD]/75";
               icon = <Medal size={18} className="text-[#7a1030]" />;
             }
 
-            if (isMe && displayRank > 1) {
+            if (isMe && p.rank > 1) {
               bgColor = "bg-[#70C1B3]";
             }
 
@@ -96,7 +100,7 @@ export function GameOver({
               >
                 <div className="flex items-center gap-4 min-w-0">
                   <div className="font-abril text-2xl w-8 text-center text-neutral-900 shrink-0">
-                    #{displayRank}
+                    #{p.rank}
                   </div>
                   <div className="flex items-center gap-2 min-w-0 flex-wrap">
                     <span className="font-black text-lg text-neutral-900 truncate font-typewriter">
@@ -106,6 +110,11 @@ export function GameOver({
                     {isMe && (
                       <span className="text-[10px] font-black bg-[#111] text-[#FFE066] px-2 py-0.5 uppercase tracking-wider">
                         YOU
+                      </span>
+                    )}
+                    {p.forfeited && (
+                      <span className="text-[10px] font-black border border-neutral-900 text-neutral-700 px-2 py-0.5 uppercase tracking-wider">
+                        Forfeit
                       </span>
                     )}
                   </div>
@@ -147,24 +156,20 @@ export function GameOver({
   const meReady = isP1 ? state.rematchStatus?.p1 : state.rematchStatus?.p2;
   const oppReady = isP1 ? state.rematchStatus?.p2 : state.rematchStatus?.p1;
   const rematchAllowed = canRequestRematch(state, Boolean(meReady));
-  const isDraw = state.matchDraw && !state.matchForfeit;
-  const iWon =
-    !isDraw &&
-    (state.matchWinnerRole
-      ? state.matchWinnerRole === state.myRole
-      : myScore > oppScore);
-  const winnerLabel = isDraw
+  const isDraw = result === "draw";
+  // An opponent's name can be long, so it goes under the heading (as in Royale)
+  // rather than in it: the heading always fits on one line.
+  const oppWon = !isDraw && Boolean(state.matchWinnerRole) && result !== "win";
+  const heading = isDraw
     ? "DRAW"
-    : state.matchWinnerRole
-      ? iWon
+    : oppWon
+      ? "WINNER"
+      : state.matchWinnerRole
         ? "YOU WIN"
-        : `${oppName} WINS`
-      : null;
-
-  const owletPose = isDraw ? "smug" : iWon ? "gloat" : "sulk";
+        : null;
 
   return (
-    <div className="py-6 mx-auto max-w-xl px-4 pb-16">
+    <div className="py-6 mx-auto max-w-md px-4 pb-16">
       <PaperCard
         tilt={-0.6}
         className="border-neutral-900 px-6 py-8 text-center space-y-6"
@@ -179,23 +184,24 @@ export function GameOver({
           </div>
         </div>
 
-        {winnerLabel && (
+        {heading && (
           <div className="space-y-2">
             {isDraw && <Scale size={40} className="mx-auto text-neutral-800" />}
             <div>
-              <Ransom
-                text={winnerLabel.toUpperCase()}
-                size="text-3xl sm:text-4xl"
-                pad="px-2 py-1"
-              />
+              <Ransom text={heading} singleLine maxSize="2.25rem" />
             </div>
+            {oppWon && (
+              <div className="text-2xl md:text-3xl text-neutral-900 font-abril tracking-wide break-words">
+                {oppName}
+              </div>
+            )}
             {isDraw && (
-              <div className="text-xs font-black tracking-[0.25em] uppercase text-neutral-600 font-typewriter tabular-nums">
+              <div className="text-xs font-black tracking-[0.25em] uppercase text-neutral-600 font-sans tabular-nums">
                 Tied at {myScore} {myScore === 1 ? "pt" : "pts"}
               </div>
             )}
             {state.matchForfeit && (
-              <div className="inline-block bg-[#111] text-[#FFE066] px-2.5 py-0.5 text-xs font-black tracking-[0.25em] uppercase font-typewriter">
+              <div className="inline-block bg-[#111] text-[#FFE066] px-2.5 py-0.5 text-xs font-black tracking-[0.25em] uppercase font-sans">
                 BY FORFEIT
               </div>
             )}
@@ -203,7 +209,7 @@ export function GameOver({
         )}
 
         <div className="space-y-2">
-          <div className="text-[10px] font-black tracking-[0.4em] uppercase text-neutral-500 font-typewriter">
+          <div className="text-[10px] font-black tracking-[0.4em] uppercase text-neutral-500 font-sans">
             FINAL SCORE
           </div>
           <div className="flex justify-center items-center gap-4">
@@ -219,14 +225,16 @@ export function GameOver({
 
         {state.matchWord && (
           <div className="bg-[#D8C3A0]/45 border-2 border-dashed border-neutral-900/35 p-5 space-y-3">
-            <div className="text-[10px] font-black tracking-[0.35em] uppercase text-neutral-600 font-typewriter">
+            <div className="text-[10px] font-black tracking-[0.35em] uppercase text-neutral-600 font-sans">
               WINNING WORD
             </div>
             <div>
               <Ransom
                 text={state.matchWord.toUpperCase()}
-                size="text-2xl sm:text-3xl"
-                pad="px-1.5 py-1"
+                singleLine={state.matchWord.length <= 16}
+                maxSize="1.875rem"
+                minSize="0.85rem"
+                size="text-xl sm:text-2xl"
               />
             </div>
             {typeof state.matchPoints === "number" && state.matchPoints > 0 && (
@@ -234,7 +242,7 @@ export function GameOver({
                 <span className="text-xs font-black uppercase tracking-wider px-3 py-1 bg-[#FFE066] text-neutral-900 border border-neutral-900 font-rubik-mono tabular-nums">
                   +{state.matchPoints} {state.matchPoints === 1 ? "PT" : "PTS"}
                 </span>
-                <span className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 font-typewriter">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-neutral-600 font-sans">
                   {state.matchWord.length} letters
                 </span>
               </div>
@@ -273,7 +281,7 @@ export function GameOver({
                         : "REMATCH"}
                   </button>
 
-                  <div className="h-6 text-sm font-bold tracking-wide font-typewriter">
+                  <div className="h-6 text-sm font-bold tracking-wide font-sans">
                     {oppConnected && meReady && !oppReady && (
                       <span className="text-neutral-600 animate-pulse">
                         Waiting for opponent...

@@ -178,7 +178,7 @@ describe("Royale Leave, Drop, and Rejoin (RoomManager)", () => {
     assert.equal(RoomManager.getRoom(room.code), undefined);
   });
 
-  it("emits Royale basePoints, lengthBonus, roundWord, and draw flag on the wire", (t) => {
+  it("emits Royale basePoints, lengthBonus, and draw flag on the wire", (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
 
     const { io, makeSocket, eventsBySocket } = createFakeIo();
@@ -220,7 +220,7 @@ describe("Royale Leave, Drop, and Rejoin (RoomManager)", () => {
     assert.equal(aliceState.roundPoints, 12);
     assert.equal(aliceState.roundBasePoints, 10);
     assert.equal(aliceState.roundLengthBonus, 2);
-    assert.equal(aliceState.roundWord, "scale");
+    assert.equal(aliceState.roundWord, null);
 
     // Race expires on the sole Round -> Alice wins outright (draw: false)
     eventsBySocket.get(sAlice.id).length = 0;
@@ -255,5 +255,131 @@ describe("Royale Leave, Drop, and Rejoin (RoomManager)", () => {
     RoomManager.handleLeaveRoom(io, room.code, room, sockets[1].id);
     RoomManager.handleLeaveRoom(io, tieRoom.code, tieRoom, tieSockets[0].id);
     RoomManager.handleLeaveRoom(io, tieRoom.code, tieRoom, tieSockets[1].id);
+  });
+
+  it("hides a finisher's word from every other player until Round Result", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+
+    const { io, makeSocket, eventsBySocket } = createFakeIo();
+    const { room, sockets } = setupRoyaleMatch(
+      io,
+      makeSocket,
+      ["Alice", "Bob", "Cara"],
+      2
+    );
+    const [sAlice, sBob, sCara] = sockets;
+    const [aliceKey, bobKey] = room.players.map((p) => p.key);
+
+    t.mock.timers.tick(room.match.settings.countdownMs);
+    room.match.letterPair = ["S", "E"];
+    for (const s of sockets) eventsBySocket.get(s.id).length = 0;
+
+    RoomManager.submitRoyaleWord(io, room.code, room, aliceKey, "scale");
+
+    const submissionFor = (s) =>
+      eventsBySocket.get(s.id).filter((e) => e.event === "royale_submission");
+    assert.equal(submissionFor(sAlice).length, 1);
+    assert.equal(submissionFor(sAlice)[0].payload.word, "scale");
+    for (const s of [sBob, sCara]) {
+      assert.equal(submissionFor(s).length, 1);
+      assert.equal(submissionFor(s)[0].payload.playerId, sAlice.id);
+    }
+
+    // A mid-Race Rejoin must not reveal it either
+    RoomManager.handleDisconnect(io, room.code, room, sBob.id);
+    const sBob2 = makeSocket("sock-bob-2");
+    RoomManager.handleRejoin(io, sBob2, room.code, room, bobKey);
+    assert.equal(RoomManager.computePhase(room), PHASES.RACING);
+    assert.ok(
+      eventsBySocket.get(sBob2.id).some((e) => e.event === "sync_state")
+    );
+
+    // No event of any kind may carry the word to another player
+    for (const s of [sBob, sBob2, sCara]) {
+      assert.doesNotMatch(JSON.stringify(eventsBySocket.get(s.id)), /scale/i);
+    }
+
+    // Race ends -> Round Result reveals it to everyone
+    t.mock.timers.tick(room.match.settings.raceMs);
+    assert.equal(RoomManager.computePhase(room), PHASES.ROUND_RESULT);
+    const resultState = eventsBySocket
+      .get(sCara.id)
+      .findLast((e) => e.event === "room_state");
+    assert.equal(
+      resultState.payload.players.find((p) => p.key === aliceKey).roundWord,
+      "scale"
+    );
+
+    for (const s of [sAlice, sBob2, sCara]) {
+      RoomManager.handleLeaveRoom(io, room.code, room, s.id);
+    }
+  });
+
+  const lastPlayers = (eventsBySocket, s) =>
+    eventsBySocket.get(s.id).findLast((e) => e.event === "room_state").payload
+      .players;
+
+  it("reports current connection status for drops and Rejoins after Match Over", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const { io, makeSocket, eventsBySocket } = createFakeIo();
+    const { room, sockets } = setupRoyaleMatch(
+      io,
+      makeSocket,
+      ["Alice", "Bob", "Cara"],
+      1
+    );
+    const [sAlice, sBob, sCara] = sockets;
+    const [, bobKey, caraKey] = room.players.map((p) => p.key);
+    const connected = (key) =>
+      lastPlayers(eventsBySocket, sAlice).find((p) => p.key === key).connected;
+
+    // Bob drops just before the Match ends, within his grace period
+    t.mock.timers.tick(room.match.settings.countdownMs);
+    t.mock.timers.tick(room.match.settings.raceMs - 1000);
+    RoomManager.handleDisconnect(io, room.code, room, sBob.id);
+    t.mock.timers.tick(1000);
+    assert.equal(RoomManager.computePhase(room), PHASES.GAME_OVER);
+    assert.equal(connected(bobKey), false);
+    assert.equal(connected(caraKey), true);
+
+    // Cara drops on Match Over; Bob Rejoins
+    RoomManager.handleDisconnect(io, room.code, room, sCara.id);
+    assert.equal(connected(caraKey), false);
+    const sBob2 = makeSocket("sock-bob-2");
+    RoomManager.handleRejoin(io, sBob2, room.code, room, bobKey);
+    assert.equal(connected(bobKey), true);
+
+    RoomManager.handleLeaveRoom(io, room.code, room, sAlice.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, sBob2.id);
+  });
+
+  it("lists only two players when a newcomer joins after two left and the Host switched to Duel", (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const { io, makeSocket, eventsBySocket } = createFakeIo();
+    const { room, sockets } = setupRoyaleMatch(io, makeSocket, [
+      "Alice",
+      "Bob",
+      "Cara",
+    ]);
+    const [sAlice, sBob, sCara] = sockets;
+    RoomManager.handleLeaveRoom(io, room.code, room, sBob.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, sCara.id);
+    RoomManager.returnToLobby(io, room.code, room, sAlice.id);
+    assert.equal(
+      RoomManager.updateRoomSettings(io, room.code, room, sAlice.id, {
+        mode: MODES.DUEL,
+      }),
+      true
+    );
+
+    const sDan = makeSocket("sock-dan");
+    assert.equal(RoomManager.joinRoomByCode(io, sDan, room.code, "Dan"), true);
+    assert.deepEqual(
+      lastPlayers(eventsBySocket, sAlice).map((p) => p.name),
+      ["Alice", "Dan"]
+    );
+
+    RoomManager.handleLeaveRoom(io, room.code, room, sAlice.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, sDan.id);
   });
 });

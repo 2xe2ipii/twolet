@@ -60,7 +60,7 @@ export function Picking({ state }: { state: GameState }) {
 
         <div className="space-y-3">
           {isBlitz && state.phase === "PICKING" && maxRounds > 0 && (
-            <div className="inline-block rotate-[1.5deg] px-3 py-1 bg-[#111] text-[#FFE066] text-[11px] font-black tracking-[0.2em] uppercase font-typewriter tabular-nums">
+            <div className="inline-block px-3 py-1 bg-[#111] text-[#FFE066] text-xs font-extrabold tracking-wider uppercase font-sans tabular-nums whitespace-nowrap">
               Round {Math.max(1, state.currentRound)} / {maxRounds}
             </div>
           )}
@@ -68,8 +68,8 @@ export function Picking({ state }: { state: GameState }) {
           <div>
             <Ransom
               text={state.phase === "PRE" ? "GET READY" : "PICK A LETTER"}
-              size="text-2xl sm:text-3xl"
-              pad="px-1.5 py-1"
+              singleLine
+              maxSize="1.875rem"
             />
           </div>
 
@@ -109,7 +109,7 @@ export function Picking({ state }: { state: GameState }) {
           </div>
         )}
 
-        <div className="text-neutral-700 text-sm font-bold font-typewriter">
+        <div className="text-neutral-700 text-sm font-bold font-sans">
           {state.phase === "PRE"
             ? "Prepare yourself."
             : state.lockedLetter

@@ -93,4 +93,55 @@ describe("Duel Leave and Ghost-Match fix (RoomManager)", () => {
     RoomManager.handleLeaveRoom(io, room.code, room, s2.id);
     assert.equal(RoomManager.getRoom(room.code), undefined);
   });
+
+  for (const leaverIsHost of [false, true]) {
+    it(`gives the seat of a player who left mid-Match to the next player who joins (${leaverIsHost ? "Host" : "guest"} left)`, (t) => {
+      t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+      const { io, makeSocket, eventsBySocket } = createFakeIo();
+      const sHost = makeSocket("sock-host");
+      const sGuest = makeSocket("sock-guest");
+      const sNew = makeSocket("sock-new");
+      const room = RoomManager.createHostRoom(io, sHost, { name: "Alice" });
+      RoomManager.joinRoomByCode(io, sGuest, room.code, "Bob");
+      for (const p of room.players) {
+        RoomManager.toggleReady(io, room.code, room, p.key);
+      }
+      RoomManager.startMatch(io, room.code, room, sHost.id);
+
+      const [leaver, stayer] = leaverIsHost ? [sHost, sGuest] : [sGuest, sHost];
+      const stayerName = leaverIsHost ? "Bob" : "Alice";
+      RoomManager.handleLeaveRoom(io, room.code, room, leaver.id);
+      RoomManager.returnToLobby(io, room.code, room, stayer.id);
+      assert.equal(
+        RoomManager.joinRoomByCode(io, sNew, room.code, "Cara"),
+        true
+      );
+
+      for (const s of [stayer, sNew]) {
+        const { payload } = eventsBySocket
+          .get(s.id)
+          .findLast((e) => e.event === "room_state");
+        assert.deepEqual(
+          payload.players.map((p) => [p.name, p.connected]),
+          [
+            [stayerName, true],
+            ["Cara", true],
+          ]
+        );
+      }
+
+      // The new pair can play the next Match
+      for (const p of room.players) {
+        RoomManager.toggleReady(io, room.code, room, p.key);
+      }
+      assert.equal(room.hostId, stayer.id);
+      assert.equal(
+        RoomManager.startMatch(io, room.code, room, stayer.id),
+        true
+      );
+
+      RoomManager.handleLeaveRoom(io, room.code, room, stayer.id);
+      RoomManager.handleLeaveRoom(io, room.code, room, sNew.id);
+    });
+  }
 });

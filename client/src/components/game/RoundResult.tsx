@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getDuelPerspective, isDuelMode } from "../../types";
 import type { ClaimedWord, GameState } from "../../types";
-import { isSelfPlayer } from "../../state/roomClient";
+import { isSelfPlayer, rankRoyalePlayers } from "../../state/roomClient";
 import { Owlet } from "../ui/Owlet";
 import { OWLET_LINES } from "../../utils/owletPose";
 import {
@@ -88,17 +88,13 @@ export function RoundResult({ state }: { state: GameState }) {
 
     return (
       <div className="fixed inset-0 z-[100] kraft-board flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-2xl flex flex-col max-h-[90vh] space-y-5">
+        <div className="w-full max-w-xl flex flex-col max-h-[90vh] space-y-5">
           <div className="shrink-0 text-center space-y-2">
-            <div className="inline-block rotate-[-1deg] bg-[#111] text-[#FFE066] px-3 py-0.5 font-black tracking-widest uppercase text-xs font-typewriter">
+            <div className="inline-block bg-[#111] text-[#FFE066] px-3 py-1 font-extrabold tracking-wider uppercase text-xs font-sans whitespace-nowrap">
               ROUND {roundNum} COMPLETE
             </div>
             <div>
-              <Ransom
-                text="ROUND SUMMARY"
-                size="text-2xl sm:text-3xl"
-                pad="px-1.5 py-1"
-              />
+              <Ransom text="ROUND SUMMARY" singleLine maxSize="2rem" />
             </div>
             <div className="flex items-center justify-center pt-1">
               <Owlet pose={owletPose} size={76} />
@@ -122,7 +118,7 @@ export function RoundResult({ state }: { state: GameState }) {
                 <div className="flex items-end justify-between border-b-2 border-dashed border-neutral-900/20 pb-2">
                   <div>
                     <div
-                      className={`text-[10px] font-black uppercase tracking-widest text-neutral-600 font-typewriter${col.truncateLabel ? " truncate max-w-[140px]" : ""}`}
+                      className={`text-[10px] font-black uppercase tracking-widest text-neutral-600 font-sans${col.truncateLabel ? " truncate max-w-[140px]" : ""}`}
                     >
                       {col.label}
                     </div>
@@ -140,7 +136,7 @@ export function RoundResult({ state }: { state: GameState }) {
                   </div>
                 </div>
                 {col.claims.length === 0 ? (
-                  <div className="text-xs font-bold text-neutral-500 uppercase tracking-wider py-2 text-center font-typewriter">
+                  <div className="text-xs font-bold text-neutral-500 uppercase tracking-wider py-2 text-center font-sans">
                     No words claimed
                   </div>
                 ) : (
@@ -164,7 +160,7 @@ export function RoundResult({ state }: { state: GameState }) {
 
           <div className="shrink-0 w-full max-w-md mx-auto space-y-2">
             <div className="flex justify-between items-end px-1">
-              <div className="text-neutral-700 text-xs font-black uppercase tracking-[0.2em] font-typewriter">
+              <div className="text-neutral-700 text-xs font-black uppercase tracking-[0.2em] font-sans">
                 Next Round
               </div>
               <div className="text-neutral-900 font-mono font-black text-xl tabular-nums">
@@ -193,13 +189,13 @@ export function RoundResult({ state }: { state: GameState }) {
       <div className="fixed inset-0 z-[100] kraft-board flex flex-col items-center justify-center p-4">
         <PaperCard
           tilt={isMe ? -1.5 : 1.5}
-          className="w-full max-w-lg border-neutral-900 px-6 py-8 text-center space-y-6"
+          className="w-full max-w-md border-neutral-900 px-6 py-8 text-center space-y-6"
         >
           <Tape className="-top-3 left-8 rotate-[-15deg]" />
           <Tape className="-top-3 right-8 rotate-[15deg]" />
 
           <div
-            className={`inline-block px-3 py-1 text-xs font-black tracking-[0.25em] uppercase font-typewriter ${
+            className={`inline-block px-3 py-1 text-xs font-black tracking-[0.25em] uppercase font-sans ${
               noPoint
                 ? "bg-neutral-900 text-[#FFE066]"
                 : isMe
@@ -219,15 +215,17 @@ export function RoundResult({ state }: { state: GameState }) {
 
           {noPoint ? (
             <div>
-              <Ransom text="NO WINNER" size="text-3xl sm:text-4xl" />
+              <Ransom text="NO WINNER" singleLine maxSize="2.25rem" />
             </div>
           ) : (
             <div className="space-y-3 pt-1">
               <div>
                 <Ransom
                   text={(result.word || "").toUpperCase()}
-                  size="text-3xl sm:text-5xl"
-                  pad="px-2 py-1.5"
+                  singleLine={(result.word || "").length <= 16}
+                  maxSize="2.75rem"
+                  minSize="0.85rem"
+                  size="text-2xl sm:text-3xl"
                 />
               </div>
               {typeof result.points === "number" && result.points > 0 && (
@@ -236,7 +234,7 @@ export function RoundResult({ state }: { state: GameState }) {
                     +{result.points} {result.points === 1 ? "PT" : "PTS"}
                   </span>
                   {result.word && (
-                    <span className="text-xs font-bold uppercase tracking-widest text-neutral-600 font-typewriter">
+                    <span className="text-xs font-bold uppercase tracking-widest text-neutral-600 font-sans">
                       {result.word.length} letters
                     </span>
                   )}
@@ -250,9 +248,7 @@ export function RoundResult({ state }: { state: GameState }) {
   }
 
   // --- ROYALE LOGIC ---
-  const sortedPlayers = [...state.roomPlayers].sort(
-    (a, b) => b.score - a.score
-  );
+  const sortedPlayers = rankRoyalePlayers(state.roomPlayers);
   const maxPoints = Math.max(
     0,
     ...state.roomPlayers.map((p) => p.roundPoints || 0)
@@ -274,17 +270,13 @@ export function RoundResult({ state }: { state: GameState }) {
 
   return (
     <div className="fixed inset-0 z-[100] kraft-board flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-2xl flex flex-col max-h-[90vh]">
+      <div className="w-full max-w-xl flex flex-col max-h-[90vh]">
         <div className="shrink-0 text-center mb-4 space-y-2">
-          <div className="inline-block rotate-[-1deg] bg-[#111] text-[#FFE066] px-3 py-0.5 font-black tracking-widest uppercase text-xs font-typewriter">
+          <div className="inline-block bg-[#111] text-[#FFE066] px-3 py-1 font-extrabold tracking-wider uppercase text-xs font-sans whitespace-nowrap">
             ROUND {state.currentRound} COMPLETE
           </div>
           <div>
-            <Ransom
-              text="LEADERBOARD"
-              size="text-3xl sm:text-4xl"
-              pad="px-1.5 py-1"
-            />
+            <Ransom text="LEADERBOARD" singleLine maxSize="2.25rem" />
           </div>
           <div className="flex items-center justify-center pt-1">
             <Owlet pose={owletPose} size={74} />
@@ -317,7 +309,7 @@ export function RoundResult({ state }: { state: GameState }) {
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="font-abril text-2xl w-8 text-neutral-900 shrink-0">
-                    #{i + 1}
+                    #{p.rank}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -341,7 +333,7 @@ export function RoundResult({ state }: { state: GameState }) {
                         )}
                       </div>
                     ) : (
-                      <div className="text-[10px] font-bold text-[#7a1030]/70 uppercase tracking-widest font-typewriter">
+                      <div className="text-[10px] font-bold text-[#7a1030]/70 uppercase tracking-widest font-sans">
                         NO WORD
                       </div>
                     )}
@@ -364,7 +356,7 @@ export function RoundResult({ state }: { state: GameState }) {
         {/* Countdown footer */}
         <div className="shrink-0 mt-5 w-full max-w-md mx-auto space-y-2">
           <div className="flex justify-between items-end px-1">
-            <div className="text-neutral-700 text-xs font-black uppercase tracking-[0.2em] font-typewriter">
+            <div className="text-neutral-700 text-xs font-black uppercase tracking-[0.2em] font-sans">
               Next Round
             </div>
             <div className="text-neutral-900 font-mono font-black text-xl tabular-nums">
