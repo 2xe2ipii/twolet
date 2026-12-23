@@ -22,12 +22,27 @@ describe("Player names", () => {
     expectNames(["retard123", "123retard", "xx retard!", "fag5"], false);
   });
 
+  it("can't hide a blocked word behind invisible or look-alike letters", () => {
+    expectNames(["fag\u3164", "f\u115fag", "ret\u2064ard"], false);
+    expectNames(["n¡gger", "ni\u0261\u0261er", "ɴigger", "ƒag", "🅵🅰🅶"], false);
+  });
+
+  it("can't hide a blocked word behind a number at either end", () => {
+    expectNames(["90ok", "91mp", "80hunk", "jap3", "n1gg4", "n1gg4123"], false);
+  });
+
+  it("can end in a number that only looks like letters", () => {
+    expectNames(["Sam80", "Sam-80", "Les80", "boon9", "moon69", "Mon65"], true);
+    expectNames(["5p1k3", "Sp1ce"], true);
+  });
+
   it("can't hide a blocked word by spacing it out or repeating letters", () => {
     expectNames(
       ["r e t a r d", "f.a.g", "re-tard", "big f a g", "f 4 g"],
       false
     );
     expectNames(["retaaard", "ffaagg", "f aa g"], false);
+    expectNames(["a f a g", "f a g x"], false);
   });
 
   it("can be innocent, even when it looks close to a blocked word", () => {

@@ -16,6 +16,10 @@ import {
   rankRoyalePlayers,
 } from "../src/state/roomClient.ts";
 import { GAME_MODES } from "../src/types.ts";
+import type {
+  PlayerAction,
+  RoomClientEffect,
+} from "../src/state/roomClient.ts";
 import type { GameState, LeaderboardEntry, RoomPlayer } from "../src/types.ts";
 import constants from "../../server/src/constants.js";
 import { deriveRacePose } from "../src/utils/owletPose.ts";
@@ -128,8 +132,20 @@ describe("roomClient: connection, join, and session lifecycle", () => {
 });
 
 describe("roomClient: blocked player names", () => {
-  const blocked = (name: string, state = createInitialRoomState()) =>
-    applyServerEvent(state, { type: "name_blocked", payload: { name } }).state;
+  const checked = (
+    name: string,
+    allowed: boolean,
+    state = createInitialRoomState()
+  ) =>
+    applyServerEvent(state, {
+      type: "name_checked",
+      payload: { name, allowed },
+    });
+  const askAbout = (name: string) => ({
+    type: "emit",
+    event: "check_name",
+    payload: { name },
+  });
 
   it("asks the server about a name, but not about an empty one", () => {
     const check = (playerName: string) =>
@@ -137,24 +153,68 @@ describe("roomClient: blocked player names", () => {
         type: "checkName",
         playerName,
       }).effects;
-    assert.deepEqual(check("  Bad   Name "), [
-      { type: "emit", event: "check_name", payload: { name: "Bad Name" } },
-    ]);
+    assert.deepEqual(check("  Bad   Name "), [askAbout("Bad Name")]);
     assert.deepEqual(check("   "), []);
   });
 
   it("blocks only the name the server refused, even if the reply is late", () => {
-    const state = blocked("Bad Name");
+    const { state } = checked("Bad Name", false);
     assert.equal(isNameBlocked(state, " Bad  Name "), true);
     assert.equal(isNameBlocked(state, "Bad Names"), false);
+    assert.equal(isNameBlocked(checked("Ada", true).state, "Ada"), false);
     assert.equal(isNameBlocked(createInitialRoomState(), ""), false);
   });
 
   it("still knows a name is blocked after leaving a Room", () => {
-    const inRoom = blocked("Bad Name", joinDuelRoom().state);
+    const inRoom = checked("Bad Name", false, joinDuelRoom().state).state;
     const { state } = applyPlayerAction(inRoom, { type: "leaveRoom" });
     assert.equal(state.roomCode, "");
     assert.equal(isNameBlocked(state, "Bad Name"), true);
+  });
+
+  const waysIn: Array<[PlayerAction, string]> = [
+    [
+      { type: "createRoom", mode: GAME_MODES.ROYALE, playerName: "Ada" },
+      "create_room",
+    ],
+    [{ type: "joinRoom", code: "ABCD", playerName: "Ada" }, "join_room"],
+    [{ type: "joinQueue", playerName: "Ada" }, "join_queue"],
+  ];
+  for (const [action, event] of waysIn) {
+    const emitted = (effects: RoomClientEffect[]) =>
+      effects.flatMap((e) => (e.type === "emit" ? [e.event] : []));
+
+    it(`waits for the server to allow the name before ${event}`, () => {
+      const waiting = applyPlayerAction(createInitialRoomState(), action);
+      assert.deepEqual(waiting.effects, [askAbout("Ada")]);
+      assert.equal(waiting.state.inQueue, false);
+
+      const other = checked("Ad", true, waiting.state);
+      assert.deepEqual(other.effects, []);
+      const allowed = checked("Ada", true, other.state);
+      assert.deepEqual(emitted(allowed.effects), [event]);
+
+      // The answer is remembered, and the action happens only once.
+      assert.deepEqual(checked("Ada", true, allowed.state).effects, []);
+      const again = applyPlayerAction(checked("Ada", true).state, action);
+      assert.deepEqual(emitted(again.effects), [event]);
+    });
+
+    it(`never reaches ${event} with a blocked name`, () => {
+      const waiting = applyPlayerAction(createInitialRoomState(), action);
+      const refused = checked("Ada", false, waiting.state);
+      const toast = { type: "toast", message: "Pick another name!" };
+      assert.deepEqual(refused.effects, [toast]);
+      const again = applyPlayerAction(refused.state, action);
+      assert.deepEqual(again.effects, [toast]);
+    });
+  }
+
+  it("forgets a waiting action when the connection is lost", () => {
+    const [[action]] = waysIn;
+    const waiting = applyPlayerAction(createInitialRoomState(), action);
+    const offline = applyServerEvent(waiting.state, { type: "disconnect" });
+    assert.deepEqual(checked("Ada", true, offline.state).effects, []);
   });
 });
 
@@ -736,8 +796,12 @@ describe("roomClient: outgoing player actions", () => {
     ]);
   });
 
+  const nameCheck = { name: "Ada", allowed: true };
   const search = (state = createInitialRoomState()) =>
-    applyPlayerAction(state, { type: "joinQueue" }).state;
+    applyPlayerAction(
+      { ...state, nameCheck },
+      { type: "joinQueue", playerName: "Ada" }
+    ).state;
   const loseConnection = (state: GameState) =>
     applyServerEvent(state, { type: "disconnect" }).state;
   const connect = (state: GameState) =>

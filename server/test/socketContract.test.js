@@ -166,18 +166,16 @@ describe("socket.js wire contracts", () => {
     guest.send("leave_room", { roomCode: code });
   });
 
-  it("tells a player when the name they are typing is blocked", () => {
+  it("tells a player whether they can use a name", () => {
     const { connect } = createFakeSocketServer();
     const player = connect("name-typer");
 
     player.send("check_name", { name: "Ada" });
-    player.send("check_name", {});
-    player.send("check_name", null);
-    assert.deepEqual(player.events(), []);
-
     player.send("check_name", { name: "retard" });
+    player.send("check_name", null);
     assert.deepEqual(player.events(), [
-      { event: "name_blocked", payload: { name: "retard" } },
+      { event: "name_checked", payload: { name: "Ada", allowed: true } },
+      { event: "name_checked", payload: { name: "retard", allowed: false } },
     ]);
   });
 });

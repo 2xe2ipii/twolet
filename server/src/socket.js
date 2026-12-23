@@ -4,7 +4,7 @@
 const { normalizeCode } = require("./utils");
 const { MODES, PHASES, isDuelMode } = require("./constants");
 const RoomManager = require("./roomManager");
-const { cleanPlayerName, isNameAllowed } = require("./playerNames");
+const { usablePlayerName } = require("./playerNames");
 
 module.exports = (io) => {
   io.on("connection", (socket) => {
@@ -19,10 +19,13 @@ module.exports = (io) => {
     // LOBBY / ROOMS / QUEUE
     // -------------------------
 
-    // Asked while a player types, so they can fix a blocked name before playing
+    // Asked before a player gets into a Room or the queue, so they can fix a
+    // blocked name first
     socket.on("check_name", (payload) => {
-      const clean = cleanPlayerName(payload?.name);
-      if (!isNameAllowed(clean)) socket.emit("name_blocked", { name: clean });
+      const name = payload?.name;
+      if (typeof name !== "string") return;
+      const allowed = Boolean(usablePlayerName(name));
+      socket.emit("name_checked", { name, allowed });
     });
 
     // Create a unified Host-owned Room (Duel Sprint, Duel Blitz, or Royale)
