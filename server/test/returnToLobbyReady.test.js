@@ -412,7 +412,7 @@ describe("Per-player Return to Lobby and Ready toggle gating Host start (#12)", 
     return { sync, played };
   }
 
-  it("shows a Rejoining player the finished Royale's own settings and leaderboard", (t) => {
+  it("shows a player reconnecting at Match Over the finished Royale's own settings and leaderboard", (t) => {
     const { sync, played } = rejoinMatchOver(
       t,
       MODES.ROYALE,
@@ -428,7 +428,7 @@ describe("Per-player Return to Lobby and Ready toggle gating Host start (#12)", 
     );
   });
 
-  it("shows a Rejoining player the finished Duel after the Host switches to Royale", (t) => {
+  it("shows a player reconnecting at Match Over the finished Duel after the Host switches to Royale", (t) => {
     const { sync, played } = rejoinMatchOver(
       t,
       MODES.DUEL_BLITZ,

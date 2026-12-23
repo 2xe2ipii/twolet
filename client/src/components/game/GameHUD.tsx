@@ -38,9 +38,7 @@ export function GameHUD({
   // --- ROYALE HUD ---
   if (state.mode === "ROYALE") {
     const { sorted } = getRoyaleStandings(state);
-    const myIndex = sorted.findIndex((p) => isSelfPlayer(state, p));
-
-    const myRank = myIndex !== -1 ? myIndex + 1 : "-";
+    const myRank = sorted.find((p) => isSelfPlayer(state, p))?.rank ?? "-";
     const totalPlayers = sorted.length;
     const maxRounds = state.matchSettings?.rounds ?? state.totalRounds;
 
@@ -68,7 +66,7 @@ export function GameHUD({
           </span>
           <div className="flex items-baseline justify-end gap-1">
             <span
-              className={`text-3xl leading-none font-abril tabular-nums ${myIndex === 0 ? "text-[#F25F5C]" : "text-neutral-900"}`}
+              className={`text-3xl leading-none font-abril tabular-nums ${myRank === 1 ? "text-[#F25F5C]" : "text-neutral-900"}`}
             >
               #{myRank}
             </span>

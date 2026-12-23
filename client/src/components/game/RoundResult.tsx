@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getDuelPerspective, isDuelMode } from "../../types";
 import type { ClaimedWord, GameState } from "../../types";
-import { isSelfPlayer } from "../../state/roomClient";
+import { isSelfPlayer, rankRoyalePlayers } from "../../state/roomClient";
 import { Owlet } from "../ui/Owlet";
 import { OWLET_LINES } from "../../utils/owletPose";
 import {
@@ -248,9 +248,7 @@ export function RoundResult({ state }: { state: GameState }) {
   }
 
   // --- ROYALE LOGIC ---
-  const sortedPlayers = [...state.roomPlayers].sort(
-    (a, b) => b.score - a.score
-  );
+  const sortedPlayers = rankRoyalePlayers(state.roomPlayers);
   const maxPoints = Math.max(
     0,
     ...state.roomPlayers.map((p) => p.roundPoints || 0)
@@ -311,7 +309,7 @@ export function RoundResult({ state }: { state: GameState }) {
               >
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div className="font-abril text-2xl w-8 text-neutral-900 shrink-0">
-                    #{i + 1}
+                    #{p.rank}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">

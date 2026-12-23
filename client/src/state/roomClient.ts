@@ -1300,30 +1300,36 @@ export function applyPlayerAction(
 // -------------------------
 
 /**
- * Royale players from first to last, and who shares the top Score. Players who
+ * Royale players from first to last, tied players sharing a rank. Players who
  * Forfeited keep their Score but rank below everyone who stayed.
  */
+export function rankRoyalePlayers<T extends LeaderboardEntry>(
+  players: T[]
+): Array<T & { rank: number }> {
+  const hasForfeited = (p: T) => Boolean(p.forfeited);
+  const ordered = [...players].sort(
+    (a, b) =>
+      Number(hasForfeited(a)) - Number(hasForfeited(b)) || b.score - a.score
+  );
+  return ordered.map((p) => ({
+    ...p,
+    rank:
+      ordered.findIndex(
+        (o) => o.score === p.score && hasForfeited(o) === hasForfeited(p)
+      ) + 1,
+  }));
+}
+
+/** A Royale's current or final ranking, and who shares the top Score. */
 export function getRoyaleStandings(
   state: Pick<
     GameState,
     "phase" | "roomPlayers" | "matchLeaderboard" | "matchDraw"
   >
 ) {
-  const players: LeaderboardEntry[] =
-    state.phase === "GAME_OVER" ? state.matchLeaderboard : state.roomPlayers;
-  const ordered = [...players].sort(
-    (a, b) =>
-      Number(a.forfeited ?? false) - Number(b.forfeited ?? false) ||
-      b.score - a.score
+  const sorted = rankRoyalePlayers<LeaderboardEntry>(
+    state.phase === "GAME_OVER" ? state.matchLeaderboard : state.roomPlayers
   );
-  const sorted = ordered.map((p) => ({
-    ...p,
-    rank:
-      ordered.findIndex(
-        (o) =>
-          o.score === p.score && Boolean(o.forfeited) === Boolean(p.forfeited)
-      ) + 1,
-  }));
   const winners = sorted.filter((p) => p.rank === 1 && !p.forfeited);
   const topScore = winners[0]?.score ?? 0;
   const isDraw = state.matchDraw || winners.length > 1;

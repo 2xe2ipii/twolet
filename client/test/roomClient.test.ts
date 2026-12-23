@@ -12,9 +12,11 @@ import {
   isHostPlayer,
   isOpponentConnected,
   isSelfPlayer,
+  rankRoyalePlayers,
 } from "../src/state/roomClient.ts";
 import { GAME_MODES } from "../src/types.ts";
 import type { LeaderboardEntry, RoomPlayer } from "../src/types.ts";
+import constants from "../../server/src/constants.js";
 import { deriveRacePose } from "../src/utils/owletPose.ts";
 import {
   MATCH_SETTINGS_LIMITS,
@@ -436,6 +438,22 @@ describe("roomClient: Royale unified roomPlayers and Rejoin hydration", () => {
     );
   });
 
+  it("ranks a Forfeited leader last and gives tied players the same rank", () => {
+    const ranked = rankRoyalePlayers([
+      makePlayer({ name: "Alice", score: 20, forfeited: true }),
+      makePlayer({ name: "Bob", score: 10 }),
+      makePlayer({ name: "Cara", score: 10 }),
+    ]);
+    assert.deepEqual(
+      ranked.map((p) => [p.name, p.rank]),
+      [
+        ["Bob", 1],
+        ["Cara", 1],
+        ["Alice", 3],
+      ]
+    );
+  });
+
   it("keeps a finished Royale's result when the winner leaves and a newcomer joins", () => {
     let { state } = royaleOver([
       { id: "sock-2", key: "k2", name: "Bob", score: 20 },
@@ -673,7 +691,11 @@ describe("roomClient: outgoing player actions", () => {
     let state = createInitialRoomState();
     state = applyServerEvent(state, {
       type: "match_found",
-      payload: { matchId: "m-1", expiresAt: 10000, windowMs: 10000 },
+      payload: {
+        matchId: "m-1",
+        expiresAt: constants.MATCH_OFFER_WINDOW_MS,
+        windowMs: constants.MATCH_OFFER_WINDOW_MS,
+      },
     }).state;
     const declined = applyPlayerAction(state, { type: "declineMatch" });
     assert.equal(declined.state.pendingMatch, null);

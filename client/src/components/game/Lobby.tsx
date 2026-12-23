@@ -242,7 +242,7 @@ export function Lobby({
               </button>
             </div>
           ) : (
-            <div className="py-3.5 bg-[#FFE066] text-neutral-900 font-black tracking-widest font-typewriter shadow-[2px_3px_0_rgba(0,0,0,.2)] animate-pulse">
+            <div className="py-3.5 bg-[#FFE066] text-neutral-900 font-black tracking-widest font-sans shadow-[2px_3px_0_rgba(0,0,0,.2)] animate-pulse">
               WAITING FOR RIVAL...
             </div>
           )}

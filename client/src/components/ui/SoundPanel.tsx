@@ -104,7 +104,7 @@ function VolumeControl({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <div className="font-bold text-neutral-900 font-typewriter uppercase tracking-wider">
+        <div className="font-bold text-neutral-900 font-sans uppercase tracking-wider">
           {label}
         </div>
         <button
