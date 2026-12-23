@@ -27,3 +27,28 @@ jobs:
         run: npm run lint
       - name: Typecheck and build client
         run: npm --prefix client run build
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install server dependencies
+        run: npm --prefix server ci
+      - name: Install client dependencies
+        run: npm --prefix client ci
+      - name: Install the browser
+        working-directory: client
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Play a full Match in every mode
+        run: npm run test:browser
+      - name: Save screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-screenshots
+          path: client/.browser-test/results
+          include-hidden-files: true
