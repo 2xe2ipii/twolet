@@ -33,6 +33,8 @@ export function GameOver({
   if (state.mode === "ROYALE") {
     const { sorted, topScore, winners, isDraw } = getRoyaleStandings(state);
     const winnerNames = winners.map((w) => w.name).join(" & ");
+    // The others may still be playing, so a player who left sees no winner yet.
+    const iLeft = state.selfForfeited;
 
     return (
       <div className="min-h-full flex flex-col items-center pt-6 px-4 pb-16">
@@ -47,15 +49,15 @@ export function GameOver({
           <div className="space-y-1.5">
             <div>
               <Ransom
-                text={isDraw ? "DRAW" : "WINNER"}
+                text={iLeft ? "YOU LEFT" : isDraw ? "DRAW" : "WINNER"}
                 singleLine
                 maxSize="3rem"
               />
             </div>
             <div className="text-2xl md:text-3xl text-neutral-900 font-abril tracking-wide pt-1">
-              {winnerNames}
+              {iLeft ? "Standings when you left" : winnerNames}
             </div>
-            {isDraw && (
+            {isDraw && !iLeft && (
               <div className="text-xs font-black uppercase tracking-[0.25em] text-neutral-700 font-sans tabular-nums">
                 Tied at {topScore} {topScore === 1 ? "pt" : "pts"}
               </div>
@@ -73,7 +75,9 @@ export function GameOver({
 
             if (p.rank === 1) {
               bgColor = "bg-[#FFE066]";
-              icon = <Crown size={18} className="text-neutral-900" />;
+              if (!iLeft) {
+                icon = <Crown size={18} className="text-neutral-900" />;
+              }
             } else if (p.rank === 2) {
               bgColor = "bg-[#FFFDF7]";
               icon = <Medal size={18} className="text-neutral-600" />;
