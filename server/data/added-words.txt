@@ -1,0 +1,27 @@
+# Words we count that the dictionary is missing, one per line.
+# Only words people use every day and say as a word: no brand names, people,
+# places or initials. Write out every form. Lines starting with # are ignored.
+
+photobomb
+photobombs
+photobombed
+photobombing
+photobomber
+photobombers
+
+hangry
+hangrier
+hangriest
+hangrily
+
+esport
+esports
+
+doomscroll
+doomscrolls
+doomscrolled
+doomscroller
+doomscrollers
+
+chatbot
+chatbots
