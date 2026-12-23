@@ -107,7 +107,7 @@ A player leaving **Match Over** to go back to their **Room**'s **Lobby** to wait
 _Avoid_: Rematch (for a Room)
 
 **Rejoin**:
-A disconnected player returning to their own place in a **Match** in progress. Their place is held for a short grace period; in a **Duel** the **Match** pauses while it is held.
+A disconnected player returning to their own place in a **Match**, in progress or at **Match Over**. During a **Match** their place is held for a short grace period; in a **Duel** the **Match** pauses while it is held.
 
 **Forfeit**:
 Giving up a **Match** by leaving it on purpose, or by failing to **Rejoin** in time. In a **Duel** the other player wins at once; in a **Royale** the player stops playing and can no longer win: they keep their **Score** on the leaderboard but rank below everyone who stayed, and the **Match** ends if only one player is left.

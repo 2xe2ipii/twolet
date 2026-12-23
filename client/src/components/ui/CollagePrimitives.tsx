@@ -173,6 +173,7 @@ export function TornBubble({
           }}
         />
       )}
+      {/* eslint-disable-next-line no-restricted-syntax -- the Owlet speaks on torn paper */}
       <div className="relative bg-[#FFFDF7] px-3 py-2 text-xs sm:text-sm font-bold text-neutral-900 shadow-[3px_4px_0_rgba(0,0,0,.2)] font-typewriter torn-bubble-clip">
         {text}
       </div>

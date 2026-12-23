@@ -212,6 +212,7 @@ export function Racing({
                 return (
                   <span
                     key={`${claim.word}-${idx}`}
+                    // eslint-disable-next-line no-restricted-syntax -- claimed words are cut-out scraps
                     className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-xs font-black shadow-[2px_2px_0_rgba(0,0,0,.18)] font-typewriter ${
                       claimedByMe
                         ? "bg-[#FFE066] text-neutral-900"

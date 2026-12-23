@@ -84,7 +84,7 @@ export interface MatchSettings {
   rounds: number | null;
   minPlayers: number;
   maxPlayers: number;
-  pointsTable: number[] | null;
+  pointsTable: readonly number[] | null;
   pointsAfterTable: number | null;
   countdownMs: number;
   pickMs: number | null;

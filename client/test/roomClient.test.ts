@@ -519,7 +519,7 @@ describe("roomClient: Royale unified roomPlayers and Rejoin hydration", () => {
           mode: GAME_MODES.ROYALE,
           phase: "GAME_OVER",
           settings: next,
-          totalRounds: next.rounds,
+          totalRounds: next.rounds ?? undefined,
           draw: false,
           players: [makePlayer({ inLobby })],
         },
