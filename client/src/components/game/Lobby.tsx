@@ -198,13 +198,13 @@ export function Lobby({
           <Tape className="-top-3 right-6 rotate-[16deg]" />
 
           <div className="space-y-2">
-            <div className="text-[10px] font-black tracking-[0.25em] uppercase text-neutral-500 font-typewriter">
+            <div className="text-[10px] font-black tracking-[0.25em] uppercase text-neutral-500 font-sans">
               Quick Match · Duel Sprint
             </div>
             <div>
               <Ransom text="MATCH OFFER" singleLine maxSize="1.75rem" />
             </div>
-            <p className="text-neutral-600 text-xs font-bold tracking-widest uppercase font-typewriter">
+            <p className="text-neutral-600 text-xs font-bold tracking-widest uppercase font-sans">
               Accept to start Countdown
             </p>
           </div>
@@ -284,7 +284,7 @@ export function Lobby({
     ) => (
       <div className="space-y-1">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-bold uppercase tracking-wider text-neutral-700 font-typewriter">
+          <span className="font-bold uppercase tracking-wider text-neutral-700 font-sans">
             {label}
           </span>
           <span className="font-mono font-black tabular-nums bg-[#FFE066] px-1.5 py-0.5 text-neutral-900">
@@ -359,7 +359,7 @@ export function Lobby({
                 )}
               </div>
               <div className="min-w-0 space-y-0.5">
-                <div className="text-[11px] font-black tracking-widest uppercase text-neutral-600 font-typewriter">
+                <div className="text-[11px] font-black tracking-widest uppercase text-neutral-600 font-sans">
                   {isRoyale ? "Royale" : isBlitz ? "Duel Blitz" : "Duel Sprint"}
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -395,7 +395,7 @@ export function Lobby({
           <div className="flex-1 overflow-y-auto space-y-5 pr-1 custom-scrollbar">
             {/* Players */}
             <div className="space-y-2">
-              <div className="text-[10px] font-black uppercase tracking-widest text-neutral-500 font-typewriter">
+              <div className="text-[10px] font-black uppercase tracking-widest text-neutral-500 font-sans">
                 Players (
                 {maxPlayers != null
                   ? `${connectedPlayers.length}/${maxPlayers}`
@@ -475,12 +475,12 @@ export function Lobby({
                   aria-expanded={showSettings}
                   className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[#D8C3A0]/45 transition-colors"
                 >
-                  <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-neutral-800 font-typewriter whitespace-nowrap shrink-0">
+                  <span className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-neutral-800 font-sans whitespace-nowrap shrink-0">
                     <SlidersHorizontal size={14} />
                     Match Settings
                   </span>
                   <span className="flex items-center gap-2 min-w-0">
-                    <span className="text-[11px] font-bold text-neutral-600 font-typewriter truncate">
+                    <span className="text-[11px] font-bold text-neutral-600 font-sans truncate">
                       {settingsSummary}
                     </span>
                     {showSettings ? (
@@ -500,7 +500,7 @@ export function Lobby({
                 {showSettings && (
                   <div className="px-4 pb-4 pt-2 border-t-2 border-dashed border-neutral-900/20 space-y-3">
                     {!isHost && (
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 font-typewriter">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 font-sans">
                         Only the Host can change settings
                       </div>
                     )}
@@ -579,13 +579,13 @@ export function Lobby({
                   <Play size={20} fill="currentColor" /> START MATCH
                 </button>
                 {!canStart && startDisabledReason && (
-                  <p className="text-center text-xs font-bold text-neutral-600 font-typewriter">
+                  <p className="text-center text-xs font-bold text-neutral-600 font-sans">
                     {startDisabledReason}
                   </p>
                 )}
               </div>
             ) : (
-              <div className="text-center text-neutral-600 font-bold uppercase tracking-widest text-xs py-2 font-typewriter">
+              <div className="text-center text-neutral-600 font-bold uppercase tracking-widest text-xs py-2 font-sans">
                 {startDisabledReason || "Waiting for Host to start..."}
               </div>
             )}
@@ -616,7 +616,7 @@ export function Lobby({
         <div className="rotate-[2deg] bg-[#FFFDF7] border-2 border-neutral-900 px-3 py-1 shadow-[2px_3px_0_rgba(0,0,0,.2)] flex items-center gap-1.5 text-neutral-900">
           <span className="h-2 w-2 rounded-full bg-[#70C1B3] border border-neutral-900" />
           <Users size={13} />
-          <span className="font-bold font-typewriter text-xs tabular-nums">
+          <span className="font-bold font-sans text-xs tabular-nums">
             {state.onlineCount} online
           </span>
         </div>
@@ -648,7 +648,7 @@ export function Lobby({
 
         {/* Name input */}
         <label className="block">
-          <span className="mb-1.5 block text-[11px] font-black uppercase tracking-widest text-neutral-600 font-typewriter">
+          <span className="mb-1.5 block text-[11px] font-black uppercase tracking-widest text-neutral-600 font-sans">
             Your Name
           </span>
           <input
@@ -684,7 +684,7 @@ export function Lobby({
         {/* Compact divider inside card */}
         <div className="flex items-center gap-2.5">
           <div className="h-px flex-1 border-b-2 border-dashed border-neutral-900/20" />
-          <span className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-500 font-typewriter">
+          <span className="text-[10px] font-black uppercase tracking-[0.2em] text-neutral-500 font-sans">
             or join by code
           </span>
           <div className="h-px flex-1 border-b-2 border-dashed border-neutral-900/20" />
@@ -719,7 +719,7 @@ export function Lobby({
             <div className="flex items-center gap-3 text-left">
               <span className="w-2.5 h-2.5 bg-[#F25F5C] animate-pulse shrink-0" />
               <div>
-                <div className="text-xs font-black text-neutral-900 font-typewriter uppercase">
+                <div className="text-xs font-black text-neutral-900 font-sans uppercase">
                   Searching Duel Sprint...
                 </div>
                 <div className="text-[11px] font-mono text-neutral-600 tabular-nums">
@@ -753,7 +753,7 @@ export function Lobby({
             }}
             className="w-full border-2 border-dashed border-neutral-900/35 bg-[#FFFDF7]/65 hover:bg-[#FFFDF7] px-4 py-2.5 flex items-center justify-between text-neutral-800 shadow-[2px_3px_0_rgba(0,0,0,.1)] transition cursor-pointer"
           >
-            <span className="flex items-center gap-2 text-xs font-black font-typewriter">
+            <span className="flex items-center gap-2 text-xs font-black font-sans">
               <Swords size={14} className="text-[#247BA0]" />
               Quick Match · Duel Sprint
             </span>

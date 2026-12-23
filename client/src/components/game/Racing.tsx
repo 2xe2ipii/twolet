@@ -62,7 +62,6 @@ export function Racing({
   const owletPose = deriveRacePose({
     timeLeftMs: remaining,
     battleLog: state.battleLog,
-    myRole: state.myRole,
     now,
     iFinished: Boolean(mePlayer?.finishedRound),
   });
@@ -136,20 +135,20 @@ export function Racing({
         {/* Points / min-length / duplicate stamp */}
         <div className="h-6 flex items-center justify-center gap-2">
           {latestDuplicate ? (
-            <span className="text-xs font-black uppercase tracking-wider px-2.5 py-0.5 bg-[#FFE066] text-neutral-900 border border-neutral-900 shadow-[2px_2px_0_rgba(0,0,0,.2)] font-typewriter">
+            <span className="text-xs font-black uppercase tracking-wider px-2.5 py-0.5 bg-[#FFE066] text-neutral-900 border border-neutral-900 shadow-[2px_2px_0_rgba(0,0,0,.2)] font-sans">
               Already claimed:{" "}
               {latestDuplicate.text
                 .replace(/\s*\(Already claimed\)$/i, "")
                 .toUpperCase()}
             </span>
           ) : minAnswerLength != null && meetsMinLength ? (
-            <span className="text-xs font-black uppercase tracking-wider px-2.5 py-0.5 bg-[#70C1B3] text-neutral-900 shadow-[2px_2px_0_rgba(0,0,0,.2)] font-typewriter tabular-nums">
+            <span className="text-xs font-black uppercase tracking-wider px-2.5 py-0.5 bg-[#70C1B3] text-neutral-900 shadow-[2px_2px_0_rgba(0,0,0,.2)] font-sans tabular-nums">
               {isRoyale
                 ? `Length bonus: +${potentialLengthBonus}`
                 : `+${potentialDuelPoints} ${potentialDuelPoints === 1 ? "PT" : "PTS"}`}
             </span>
           ) : minAnswerLength != null ? (
-            <span className="text-xs font-bold uppercase tracking-widest text-neutral-700 font-typewriter">
+            <span className="text-xs font-bold uppercase tracking-widest text-neutral-700 font-sans">
               Min {minAnswerLength} letters
             </span>
           ) : null}
@@ -196,12 +195,12 @@ export function Racing({
       {/* Live Shared Claimed-Word Feed (Duel Blitz) */}
       {isBlitz && (
         <div className="shrink-0 mt-4 w-full max-w-lg bg-[#FFFDF7]/90 border-2 border-neutral-900 px-3.5 py-2.5 shadow-[3px_4px_0_rgba(0,0,0,.22)] space-y-2">
-          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-neutral-600 font-typewriter">
+          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-widest text-neutral-600 font-sans">
             <span>Claimed Words</span>
             <span className="tabular-nums">{state.claimedWords.length}</span>
           </div>
           {state.claimedWords.length === 0 ? (
-            <div className="text-xs font-bold text-neutral-500 text-center py-1 font-typewriter">
+            <div className="text-xs font-bold text-neutral-500 text-center py-1 font-sans">
               Be the first to claim a word!
             </div>
           ) : (
@@ -241,7 +240,7 @@ export function Racing({
       {recentAttempts.length > 0 && (
         <div className="shrink-0 mt-5 flex flex-wrap justify-center gap-3 max-w-xl">
           {recentAttempts.map((a, i) => {
-            const isMe = a.by === "me" || a.by === state.myRole;
+            const isMe = a.by === "me";
             return (
               <div
                 key={a.id}

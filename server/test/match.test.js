@@ -1622,9 +1622,9 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 20 },
-            { playerKey: "bob", name: "Bob", score: 18 },
-            { playerKey: "cara", name: "Cara", score: 9 },
+            { playerKey: "alice", name: "Alice", score: 20, forfeited: false },
+            { playerKey: "bob", name: "Bob", score: 18, forfeited: false },
+            { playerKey: "cara", name: "Cara", score: 9, forfeited: false },
           ],
           draw: false,
         },
@@ -1838,9 +1838,9 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 11 },
-            { playerKey: "bob", name: "Bob", score: 9 },
-            { playerKey: "cara", name: "Cara", score: 0 },
+            { playerKey: "alice", name: "Alice", score: 11, forfeited: false },
+            { playerKey: "bob", name: "Bob", score: 9, forfeited: false },
+            { playerKey: "cara", name: "Cara", score: 0, forfeited: false },
           ],
           draw: false,
         },
@@ -1944,7 +1944,7 @@ describe("Match (Royale)", () => {
     assert.deepEqual(lateRejoin.effects.messages, []);
     assert.equal(lateRejoin.effects.wakeAt, raceEndsAt);
 
-    // Race ends at raceEndsAt -> Match Over (1 Round) includes Alice's Score of 10 on the leaderboard
+    // Race ends at raceEndsAt -> Match Over (1 Round): Alice keeps their Score but ranks last, so Bob and Cara Draw
     const over = act(lateRejoin.match, { type: "Wake" }, raceEndsAt);
     assert.equal(over.match.phase, MATCH_PHASES.MATCH_OVER);
     assert.equal(over.effects.wakeAt, null);
@@ -1954,11 +1954,11 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 11 },
-            { playerKey: "bob", name: "Bob", score: 0 },
-            { playerKey: "cara", name: "Cara", score: 0 },
+            { playerKey: "bob", name: "Bob", score: 0, forfeited: false },
+            { playerKey: "cara", name: "Cara", score: 0, forfeited: false },
+            { playerKey: "alice", name: "Alice", score: 11, forfeited: true },
           ],
-          draw: false,
+          draw: true,
         },
       },
     ]);
@@ -2020,9 +2020,9 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 11 },
-            { playerKey: "bob", name: "Bob", score: 0 },
-            { playerKey: "cara", name: "Cara", score: 0 },
+            { playerKey: "bob", name: "Bob", score: 0, forfeited: false },
+            { playerKey: "cara", name: "Cara", score: 0, forfeited: false },
+            { playerKey: "alice", name: "Alice", score: 11, forfeited: true },
           ],
           forfeit: true,
         },
@@ -2140,9 +2140,9 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 11 },
-            { playerKey: "bob", name: "Bob", score: 0 },
-            { playerKey: "cara", name: "Cara", score: 0 },
+            { playerKey: "cara", name: "Cara", score: 0, forfeited: false },
+            { playerKey: "alice", name: "Alice", score: 11, forfeited: true },
+            { playerKey: "bob", name: "Bob", score: 0, forfeited: true },
           ],
           forfeit: true,
         },
@@ -2152,9 +2152,9 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 11 },
-            { playerKey: "bob", name: "Bob", score: 0 },
-            { playerKey: "cara", name: "Cara", score: 0 },
+            { playerKey: "cara", name: "Cara", score: 0, forfeited: false },
+            { playerKey: "alice", name: "Alice", score: 11, forfeited: true },
+            { playerKey: "bob", name: "Bob", score: 0, forfeited: true },
           ],
           draw: false,
         },
@@ -2185,9 +2185,9 @@ describe("Match (Royale)", () => {
         type: "MatchOver",
         payload: {
           leaderboard: [
-            { playerKey: "alice", name: "Alice", score: 11 },
-            { playerKey: "bob", name: "Bob", score: 0 },
-            { playerKey: "cara", name: "Cara", score: 0 },
+            { playerKey: "cara", name: "Cara", score: 0, forfeited: false },
+            { playerKey: "alice", name: "Alice", score: 11, forfeited: true },
+            { playerKey: "bob", name: "Bob", score: 0, forfeited: true },
           ],
           draw: false,
         },
@@ -2606,5 +2606,62 @@ describe("Match read projection (getMatchSnapshot & isPlayerForfeited)", () => {
     ).match;
     assert.equal(isPlayerForfeited(match, "p2"), true);
     assert.equal(getMatchSnapshot(match).forfeit, true);
+  });
+});
+
+describe("Royale Match Over standings after a Forfeit", () => {
+  const settings = buildMatchSettings(MODES.ROYALE, { rounds: 1 });
+  const seats = ["alice", "bob", "cara"].map((key) => ({ key, name: key }));
+
+  // Alice is the only one to Finish, so leads on Score, and then leaves.
+  function raceWithLeavingLeader(players) {
+    const { match: countdown } = createMatch(
+      MATCH_MODES.ROYALE,
+      settings,
+      players,
+      0
+    );
+    const now = settings.countdownMs;
+    const letters = ["S", "E"];
+    const race = act(countdown, { type: "Wake" }, now, {
+      randomLetter: () => letters.shift(),
+    });
+    const finish = act(
+      race.match,
+      { type: "Attempt", playerKey: "alice", word: "scale" },
+      now
+    );
+    return act(finish.match, { type: "Leave", playerKey: "alice" }, now);
+  }
+
+  const finalPayload = (res) =>
+    res.effects.messages.find((m) => m.type === "MatchOver" && m.to === "all")
+      .payload;
+
+  it("gives the win to the last player left, with the Forfeited leader last but keeping their Score", () => {
+    const res = raceWithLeavingLeader(seats.slice(0, 2));
+    const { leaderboard, draw } = finalPayload(res);
+    assert.deepEqual(
+      leaderboard.map((e) => [e.playerKey, e.forfeited]),
+      [
+        ["bob", false],
+        ["alice", true],
+      ]
+    );
+    assert.ok(leaderboard[1].score > leaderboard[0].score);
+    assert.equal(draw, false);
+    assert.deepEqual(getMatchSnapshot(res.match).leaderboard, leaderboard);
+  });
+
+  it("calls a Draw only between players who stayed", () => {
+    const res = act(
+      raceWithLeavingLeader(seats).match,
+      { type: "Wake" },
+      Number.MAX_SAFE_INTEGER
+    );
+    const { leaderboard, draw } = finalPayload(res);
+    // Bob and Cara both scored nothing, and Alice's higher Score doesn't count
+    assert.equal(draw, true);
+    assert.equal(leaderboard[2].playerKey, "alice");
   });
 });

@@ -95,6 +95,12 @@ const getPlayerByKey = (room, key) =>
 
 const socketIdOfKey = (room, key) => getPlayerByKey(room, key)?.id || null;
 
+const WIRE_MODE_BY_MATCH_MODE = {
+  [MATCH_MODES.DUEL]: MODES.DUEL,
+  [MATCH_MODES.DUEL_BLITZ]: MODES.DUEL_BLITZ,
+  [MATCH_MODES.ROYALE]: MODES.ROYALE,
+};
+
 const createPlayerEntry = (id, name, overrides = {}) => ({
   id,
   key: randId(18),
@@ -109,7 +115,7 @@ const createPlayerEntry = (id, name, overrides = {}) => ({
 // Duel seat/role helpers derived from unified players array
 const duelOrderKeys = (room) => {
   const snap = getMatchSnapshot(room?.match);
-  if (snap && isDuelMode(room.mode)) {
+  if (snap && isDuelMode(WIRE_MODE_BY_MATCH_MODE[snap.mode])) {
     return [snap.players[0]?.key || null, snap.players[1]?.key || null];
   }
   return [room.players[0]?.key || null, room.players[1]?.key || null];
@@ -241,6 +247,7 @@ const serializePlayers = (room) => {
       score: mp ? mp.score : 0,
       isHost: p.key === room.hostKey,
       connected: p.connected,
+      forfeited: mp ? mp.forfeited : false,
       inLobby: p.inLobby,
       ready: p.ready,
       rematchRequested: p.rematchRequested,
@@ -252,6 +259,15 @@ const serializePlayers = (room) => {
     };
   });
 };
+
+const serializeLeaderboard = (room, leaderboard) =>
+  leaderboard.map((entry) => ({
+    id: socketIdOfKey(room, entry.playerKey),
+    key: entry.playerKey,
+    name: entry.name,
+    score: entry.score,
+    forfeited: entry.forfeited,
+  }));
 
 const serializeClaimedWords = (room, claimedWords) =>
   (claimedWords || []).map((c) => ({
@@ -311,16 +327,20 @@ const buildSyncStatePayload = (room, player) => {
     rawPhase === PHASES.GAME_OVER && !room.isQuickMatch && player.inLobby
       ? PHASES.LOBBY
       : rawPhase;
-  const isDuel = isDuelMode(room.mode);
+  // The Host may already be setting up the next Match, so a player still on
+  // Match Over gets the finished Match's own mode, settings and names.
+  const finished = phase === PHASES.GAME_OVER ? snap : null;
+  const mode = finished ? WIRE_MODE_BY_MATCH_MODE[finished.mode] : room.mode;
+  const isDuel = isDuelMode(mode);
   const role = isDuel ? roleOfKey(room, player.key) : null;
   const myMatchPlayer = snap
     ? snap.players.find((p) => p.key === player.key)
     : null;
-  const activeSettings = currentSettings(room);
+  const activeSettings = finished ? finished.settings : currentSettings(room);
 
   return {
     code: room.code,
-    mode: room.mode,
+    mode,
     isQuickMatch: room.isQuickMatch,
     hostKey: room.hostKey,
     hostId: room.hostId,
@@ -334,7 +354,9 @@ const buildSyncStatePayload = (room, player) => {
     totalRounds: activeSettings.rounds ?? 0,
     ...(isDuel
       ? {
-          names: duelNames(room),
+          names: finished
+            ? { p1: finished.players[0].name, p2: finished.players[1].name }
+            : duelNames(room),
           scores: duelScores(room),
           ready: duelReady(room),
           rematch: duelRematch(room),
@@ -349,6 +371,9 @@ const buildSyncStatePayload = (room, player) => {
     winningWord: snap ? snap.winningWord : "",
     winningPoints: snap ? snap.winningPoints : null,
     draw: Boolean(snap && snap.draw),
+    ...(finished?.leaderboard
+      ? { leaderboard: serializeLeaderboard(room, finished.leaderboard) }
+      : {}),
     preEndsAt: phase === PHASES.PRE ? snap.phaseEndsAt : null,
     pickEndsAt: phase === PHASES.PICKING ? snap.phaseEndsAt : null,
     roundEndsAt: phase === PHASES.RACING ? snap.phaseEndsAt : null,
@@ -356,7 +381,7 @@ const buildSyncStatePayload = (room, player) => {
     roundResult:
       phase === PHASES.ROUND_RESULT && snap?.roundResult
         ? isDuel
-          ? room.mode === MODES.DUEL_BLITZ
+          ? mode === MODES.DUEL_BLITZ
             ? {
                 winnerRole: null,
                 word: null,
@@ -381,7 +406,7 @@ const buildSyncStatePayload = (room, player) => {
     pausedRemainingMs: snap ? snap.pausedRemainingMs : null,
     lockedLetter: myMatchPlayer ? myMatchPlayer.pickedLetter : null,
     letters: snap ? snap.letterPair : [],
-    ...(room.mode === MODES.DUEL_BLITZ
+    ...(mode === MODES.DUEL_BLITZ
       ? { claimedWords: serializeClaimedWords(room, snap?.claimedWords) }
       : {}),
   };
@@ -770,12 +795,7 @@ const emitRoyaleMessage = (io, code, room, msg) => {
       break;
     case "MatchOver": {
       const payload = {
-        leaderboard: msg.payload.leaderboard.map((entry) => ({
-          id: socketIdOfKey(room, entry.playerKey),
-          key: entry.playerKey,
-          name: entry.name,
-          score: entry.score,
-        })),
+        leaderboard: serializeLeaderboard(room, msg.payload.leaderboard),
         draw: Boolean(msg.payload.draw),
       };
       if (msg.payload.forfeit) {

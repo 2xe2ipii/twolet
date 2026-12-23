@@ -9,6 +9,7 @@ import type {
   GameMode,
   GamePhase,
   GameState,
+  LeaderboardEntry,
   LogEntry,
   MatchSettings,
   MatchSettingsLimits,
@@ -106,6 +107,7 @@ export interface SyncStatePayload {
   winningPoints?: number | null;
   winnerRole?: "p1" | "p2" | null;
   draw?: boolean;
+  leaderboard?: LeaderboardEntry[];
   forfeit?: boolean;
   paused?: boolean;
   pausedRemainingMs?: number | null;
@@ -133,12 +135,7 @@ export interface RoundResultPayload {
 }
 
 export interface MatchOverPayload {
-  leaderboard?: Array<{
-    id?: string;
-    key?: string;
-    name: string;
-    score: number;
-  }>;
+  leaderboard?: LeaderboardEntry[];
   forfeit?: boolean;
   forfeitedRole?: "p1" | "p2" | null;
   draw?: boolean;
@@ -290,6 +287,7 @@ export function createInitialRoomState(): GameState {
     matchPoints: null,
     matchWinnerRole: null,
     matchDraw: false,
+    matchLeaderboard: [],
     matchForfeit: false,
     selfForfeited: false,
     matchPaused: false,
@@ -326,33 +324,41 @@ function makeEntryId(ctx?: TransitionContext): number {
   return base + Math.random();
 }
 
+/** In a Room, each player stays on Match Over until they Return to Lobby. */
+function nextRoomPhase(state: GameState, data: RoomStatePayload): GamePhase {
+  const phase = data.phase ?? state.phase;
+  if (data.isQuickMatch ?? state.isQuickMatch) return phase;
+  const players = data.players ?? state.roomPlayers;
+  const inLobby =
+    players.find((p) => p.key === state.playerKey)?.inLobby === true;
+  if (phase === "GAME_OVER") return inLobby ? "LOBBY" : "GAME_OVER";
+  if (phase === "LOBBY" && state.phase === "GAME_OVER" && !inLobby) {
+    return "GAME_OVER";
+  }
+  return phase;
+}
+
+/**
+ * The Room's own news (who is here, who is Host) without the finished Match's
+ * mode, settings and result, which stay as they were when it ended.
+ */
+function withoutMatchFields(data: RoomStatePayload): RoomStatePayload {
+  const { phase, players, isQuickMatch, hostKey, hostId } = data;
+  return { phase, players, isQuickMatch, hostKey, hostId };
+}
+
 function applyRoomStateUpdate(
   state: GameState,
-  data: RoomStatePayload
+  update: RoomStatePayload
 ): GameState {
+  const nextPhase = nextRoomPhase(state, update);
+  const staysOnMatchOver =
+    state.phase === "GAME_OVER" && nextPhase === "GAME_OVER";
+  const data = staysOnMatchOver ? withoutMatchFields(update) : update;
   const nextMode = data.mode ? normalizeWireMode(data.mode) : state.mode;
   const nextPlayers = data.players ?? state.roomPlayers;
-  const myKey = state.playerKey;
-  const myIndex = nextPlayers.findIndex((p) => p.key === myKey);
-  const me = myIndex >= 0 ? nextPlayers[myIndex] : undefined;
+  const myIndex = nextPlayers.findIndex((p) => p.key === state.playerKey);
   const isDuel = isDuelMode(nextMode);
-  const isQuickMatch =
-    typeof data.isQuickMatch === "boolean"
-      ? data.isQuickMatch
-      : state.isQuickMatch;
-
-  let nextPhase: GamePhase = data.phase ?? state.phase;
-  if (!isQuickMatch) {
-    if (nextPhase === "GAME_OVER") {
-      nextPhase = me?.inLobby === true ? "LOBBY" : "GAME_OVER";
-    } else if (
-      state.phase === "GAME_OVER" &&
-      nextPhase === "LOBBY" &&
-      me?.inLobby !== true
-    ) {
-      nextPhase = "GAME_OVER";
-    }
-  }
 
   // Seats follow the player order, except at Match Over: there the list may have
   // changed while the finished Match's roles and names are still on screen.
@@ -373,6 +379,7 @@ function applyRoomStateUpdate(
           matchForfeit: false,
           selfForfeited: false,
           matchDraw: false,
+          matchLeaderboard: [],
           matchWord: "",
           matchPoints: null,
           matchWinnerRole: null,
@@ -595,6 +602,7 @@ export function applyServerEvent(
             typeof s.winningPoints === "number" ? s.winningPoints : null,
           matchWinnerRole: s.winnerRole ?? null,
           matchDraw: Boolean(s.draw),
+          matchLeaderboard: s.leaderboard ?? [],
           matchForfeit: Boolean(s.forfeit),
           matchPaused: Boolean(s.paused),
           pausedRemainingMs:
@@ -687,6 +695,7 @@ export function applyServerEvent(
           matchPoints: null,
           matchWinnerRole: null,
           matchDraw: false,
+          matchLeaderboard: [],
           matchForfeit: false,
           selfForfeited: false,
           matchPaused: false,
@@ -816,35 +825,11 @@ export function applyServerEvent(
 
       // Royale Match Over
       if (payload && Array.isArray(payload.leaderboard)) {
-        const existingById = new Map(state.roomPlayers.map((p) => [p.id, p]));
-        const existingByKey = new Map(
-          state.roomPlayers
-            .filter((p): p is RoomPlayer & { key: string } => Boolean(p.key))
-            .map((p) => [p.key, p])
-        );
-        const leaderboardPlayers: RoomPlayer[] = payload.leaderboard.map(
-          (entry) => {
-            const existing =
-              (entry.key ? existingByKey.get(entry.key) : undefined) ??
-              (entry.id ? existingById.get(entry.id) : undefined);
-            return {
-              id: entry.id || entry.key || entry.name,
-              key: entry.key ?? existing?.key,
-              name: entry.name,
-              score: entry.score,
-              isHost: payload.forfeit ? false : Boolean(existing?.isHost),
-              connected: existing ? existing.connected : false,
-              inLobby: false,
-              ready: false,
-            };
-          }
-        );
-
         const next: GameState = {
           ...state,
           mode: GAME_MODES.ROYALE,
           phase: "GAME_OVER",
-          roomPlayers: leaderboardPlayers,
+          matchLeaderboard: payload.leaderboard,
           matchDraw: Boolean(payload.draw),
           matchForfeit: Boolean(payload.forfeit),
           selfForfeited: Boolean(payload.forfeit),
@@ -1012,6 +997,7 @@ export function applyServerEvent(
     case "royale_submission": {
       if (!inRoom) return { state, effects: [] };
       const data = event.payload;
+      const isMe = data.playerId === state.mySocketId;
       const player = state.roomPlayers.find((p) => p.id === data.playerId);
       const name = player ? player.name : "Unknown";
       const breakdown =
@@ -1023,10 +1009,9 @@ export function applyServerEvent(
       const entry: LogEntry = {
         id: makeEntryId(ctx),
         text: `${name}: ${data.word?.toUpperCase() ?? "Finished"}${breakdown}`,
-        by: "p1",
+        by: isMe ? "me" : "opp",
         isError: false,
       };
-      const isMe = data.playerId === state.mySocketId;
       return {
         state: {
           ...state,
@@ -1314,13 +1299,33 @@ export function applyPlayerAction(
 // Selectors (absorbed from gamePredicates.ts + identity helpers)
 // -------------------------
 
-/** Royale players from first to last, and who shares the top Score. */
+/**
+ * Royale players from first to last, and who shares the top Score. Players who
+ * Forfeited keep their Score but rank below everyone who stayed.
+ */
 export function getRoyaleStandings(
-  state: Pick<GameState, "roomPlayers" | "matchDraw">
+  state: Pick<
+    GameState,
+    "phase" | "roomPlayers" | "matchLeaderboard" | "matchDraw"
+  >
 ) {
-  const sorted = [...state.roomPlayers].sort((a, b) => b.score - a.score);
-  const topScore = sorted[0]?.score ?? 0;
-  const winners = sorted.filter((p) => p.score === topScore);
+  const players: LeaderboardEntry[] =
+    state.phase === "GAME_OVER" ? state.matchLeaderboard : state.roomPlayers;
+  const ordered = [...players].sort(
+    (a, b) =>
+      Number(a.forfeited ?? false) - Number(b.forfeited ?? false) ||
+      b.score - a.score
+  );
+  const sorted = ordered.map((p) => ({
+    ...p,
+    rank:
+      ordered.findIndex(
+        (o) =>
+          o.score === p.score && Boolean(o.forfeited) === Boolean(p.forfeited)
+      ) + 1,
+  }));
+  const winners = sorted.filter((p) => p.rank === 1 && !p.forfeited);
+  const topScore = winners[0]?.score ?? 0;
   const isDraw = state.matchDraw || winners.length > 1;
   return { sorted, topScore, winners, isDraw };
 }

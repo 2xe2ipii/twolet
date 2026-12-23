@@ -274,7 +274,7 @@ export default function App() {
           aria-live="polite"
           className="fixed inset-x-0 top-20 z-[105] flex justify-center px-4 pointer-events-none"
         >
-          <div className="relative bg-[#FFE066] text-neutral-900 border-2 border-neutral-900 px-5 py-2 text-sm font-black uppercase tracking-wider shadow-[3px_4px_0_rgba(0,0,0,.28)] rotate-[-1.5deg] font-typewriter">
+          <div className="relative bg-[#FFE066] text-neutral-900 border-2 border-neutral-900 px-5 py-2 text-sm font-black uppercase tracking-wider shadow-[3px_4px_0_rgba(0,0,0,.28)] rotate-[-1.5deg] font-sans">
             Opponent reconnecting...
           </div>
         </div>

@@ -35,6 +35,7 @@ export interface RoomPlayer {
   score: number;
   isHost: boolean;
   connected: boolean;
+  forfeited?: boolean;
   inLobby?: boolean;
   ready: boolean;
   rematchRequested?: boolean;
@@ -46,6 +47,11 @@ export interface RoomPlayer {
 }
 
 export type RoyalePlayer = RoomPlayer;
+
+export type LeaderboardEntry = Pick<
+  RoomPlayer,
+  "id" | "key" | "name" | "score" | "forfeited"
+>;
 
 export interface Toast {
   id: number;
@@ -113,7 +119,7 @@ export interface LogEntry {
   id: number;
   text: string;
   rawText?: string;
-  by: "me" | "opp" | "p1" | "p2";
+  by: "me" | "opp";
   isError: boolean;
   reason?: string;
 }
@@ -169,6 +175,8 @@ export interface GameState {
   matchPoints: number | null;
   matchWinnerRole: "p1" | "p2" | null;
   matchDraw: boolean;
+  /** A Royale's final leaderboard. Fixed at Match Over, unlike `roomPlayers`. */
+  matchLeaderboard: LeaderboardEntry[];
   matchForfeit: boolean;
   selfForfeited: boolean;
   matchPaused: boolean;

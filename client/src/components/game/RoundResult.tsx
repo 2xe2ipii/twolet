@@ -118,7 +118,7 @@ export function RoundResult({ state }: { state: GameState }) {
                 <div className="flex items-end justify-between border-b-2 border-dashed border-neutral-900/20 pb-2">
                   <div>
                     <div
-                      className={`text-[10px] font-black uppercase tracking-widest text-neutral-600 font-typewriter${col.truncateLabel ? " truncate max-w-[140px]" : ""}`}
+                      className={`text-[10px] font-black uppercase tracking-widest text-neutral-600 font-sans${col.truncateLabel ? " truncate max-w-[140px]" : ""}`}
                     >
                       {col.label}
                     </div>
@@ -136,7 +136,7 @@ export function RoundResult({ state }: { state: GameState }) {
                   </div>
                 </div>
                 {col.claims.length === 0 ? (
-                  <div className="text-xs font-bold text-neutral-500 uppercase tracking-wider py-2 text-center font-typewriter">
+                  <div className="text-xs font-bold text-neutral-500 uppercase tracking-wider py-2 text-center font-sans">
                     No words claimed
                   </div>
                 ) : (
@@ -160,7 +160,7 @@ export function RoundResult({ state }: { state: GameState }) {
 
           <div className="shrink-0 w-full max-w-md mx-auto space-y-2">
             <div className="flex justify-between items-end px-1">
-              <div className="text-neutral-700 text-xs font-black uppercase tracking-[0.2em] font-typewriter">
+              <div className="text-neutral-700 text-xs font-black uppercase tracking-[0.2em] font-sans">
                 Next Round
               </div>
               <div className="text-neutral-900 font-mono font-black text-xl tabular-nums">
@@ -195,7 +195,7 @@ export function RoundResult({ state }: { state: GameState }) {
           <Tape className="-top-3 right-8 rotate-[15deg]" />
 
           <div
-            className={`inline-block px-3 py-1 text-xs font-black tracking-[0.25em] uppercase font-typewriter ${
+            className={`inline-block px-3 py-1 text-xs font-black tracking-[0.25em] uppercase font-sans ${
               noPoint
                 ? "bg-neutral-900 text-[#FFE066]"
                 : isMe
@@ -234,7 +234,7 @@ export function RoundResult({ state }: { state: GameState }) {
                     +{result.points} {result.points === 1 ? "PT" : "PTS"}
                   </span>
                   {result.word && (
-                    <span className="text-xs font-bold uppercase tracking-widest text-neutral-600 font-typewriter">
+                    <span className="text-xs font-bold uppercase tracking-widest text-neutral-600 font-sans">
                       {result.word.length} letters
                     </span>
                   )}
@@ -335,7 +335,7 @@ export function RoundResult({ state }: { state: GameState }) {
                         )}
                       </div>
                     ) : (
-                      <div className="text-[10px] font-bold text-[#7a1030]/70 uppercase tracking-widest font-typewriter">
+                      <div className="text-[10px] font-bold text-[#7a1030]/70 uppercase tracking-widest font-sans">
                         NO WORD
                       </div>
                     )}
@@ -358,7 +358,7 @@ export function RoundResult({ state }: { state: GameState }) {
         {/* Countdown footer */}
         <div className="shrink-0 mt-5 w-full max-w-md mx-auto space-y-2">
           <div className="flex justify-between items-end px-1">
-            <div className="text-neutral-700 text-xs font-black uppercase tracking-[0.2em] font-typewriter">
+            <div className="text-neutral-700 text-xs font-black uppercase tracking-[0.2em] font-sans">
               Next Round
             </div>
             <div className="text-neutral-900 font-mono font-black text-xl tabular-nums">

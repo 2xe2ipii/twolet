@@ -52,7 +52,7 @@ A **Duel** style where both players submit as many distinct **Answers** as they 
 A **Match** among many players over a fixed number of **Rounds**, with **Points** awarded by **Finish** order plus word length.
 
 **Finish**:
-A player answering the **Letter Pair** in a **Royale** **Round**; each player can Finish at most once per **Round**.
+A player answering the **Letter Pair** in a **Royale** **Round**; each player can Finish at most once per **Round**. Other players see that someone has Finished, but not their word until **Round Result**, so nobody can copy an **Answer**.
 
 **Host**:
 The player in a **Room** who configures **Match Settings** and starts each **Match**; passes to another player if they leave.
@@ -74,7 +74,7 @@ _Avoid_: Racing
 The pause after a **Round** that shows who won it and with what word.
 
 **Match Over**:
-The phase after a **Match** has been decided.
+The phase after a **Match** has been decided. The result, leaderboard and **Match Settings** stay as they were when the **Match** ended, whoever leaves or joins the **Room** afterwards.
 _Avoid_: Game Over
 
 ### Identity
@@ -110,5 +110,5 @@ _Avoid_: Rematch (for a Room)
 A disconnected player returning to their own place in a **Match** in progress. Their place is held for a short grace period; in a **Duel** the **Match** pauses while it is held.
 
 **Forfeit**:
-Giving up a **Match** by leaving it on purpose, or by failing to **Rejoin** in time. In a **Duel** the other player wins at once; in a **Royale** the player stops playing but keeps their **Score** on the leaderboard, and the **Match** ends if only one player is left.
+Giving up a **Match** by leaving it on purpose, or by failing to **Rejoin** in time. In a **Duel** the other player wins at once; in a **Royale** the player stops playing and can no longer win: they keep their **Score** on the leaderboard but rank below everyone who stayed, and the **Match** ends if only one player is left.
 _Avoid_: Quit, abandon

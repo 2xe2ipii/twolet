@@ -109,7 +109,7 @@ export function Picking({ state }: { state: GameState }) {
           </div>
         )}
 
-        <div className="text-neutral-700 text-sm font-bold font-typewriter">
+        <div className="text-neutral-700 text-sm font-bold font-sans">
           {state.phase === "PRE"
             ? "Prepare yourself."
             : state.lockedLetter

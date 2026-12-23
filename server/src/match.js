@@ -358,16 +358,22 @@ function resolveWinnerName(match) {
   return winner ? winner.name : null;
 }
 
+// Players who Forfeited keep their Score but rank below everyone who stayed.
 function buildLeaderboard(players) {
   return [...players]
-    .sort((a, b) => b.score - a.score)
-    .map((p) => ({ playerKey: p.key, name: p.name, score: p.score }));
+    .sort((a, b) => a.forfeited - b.forfeited || b.score - a.score)
+    .map((p) => ({
+      playerKey: p.key,
+      name: p.name,
+      score: p.score,
+      forfeited: p.forfeited,
+    }));
 }
 
 function enterRoyaleMatchOver(match, precedingMessages = []) {
   const leaderboard = buildLeaderboard(match.players);
-  const draw =
-    leaderboard.length >= 2 && leaderboard[0].score === leaderboard[1].score;
+  const [first, second] = leaderboard.filter((p) => !p.forfeited);
+  const draw = Boolean(second) && first.score === second.score;
   const next = {
     ...match,
     phase: MATCH_PHASES.MATCH_OVER,
@@ -1112,6 +1118,10 @@ function getMatchSnapshot(match) {
     winningPoints: match.winningPoints ?? null,
     draw: Boolean(match.draw),
     forfeit: hasMatchForfeit(match),
+    leaderboard:
+      match.mode === MATCH_MODES.ROYALE && phase === MATCH_PHASES.MATCH_OVER
+        ? buildLeaderboard(match.players)
+        : null,
     roundResult:
       phase === MATCH_PHASES.ROUND_RESULT
         ? {

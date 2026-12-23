@@ -6,13 +6,20 @@ import {
   canRequestRematch,
   canReturnToLobby,
   createInitialRoomState,
+  getMatchResult,
   getRoomStartEligibility,
+  getRoyaleStandings,
   isHostPlayer,
   isOpponentConnected,
   isSelfPlayer,
 } from "../src/state/roomClient.ts";
 import { GAME_MODES } from "../src/types.ts";
-import type { RoomPlayer } from "../src/types.ts";
+import type { LeaderboardEntry, RoomPlayer } from "../src/types.ts";
+import { deriveRacePose } from "../src/utils/owletPose.ts";
+import {
+  MATCH_SETTINGS_LIMITS,
+  buildMatchSettings,
+} from "../../server/src/matchSettings.js";
 
 function makePlayer(overrides: Partial<RoomPlayer> = {}): RoomPlayer {
   return {
@@ -159,19 +166,8 @@ describe("roomClient: Room Lobby, Return to Lobby, and Host updates", () => {
   it("keeps the Host able to configure Match Settings after returning to the Lobby", () => {
     let { state } = joinDuelRoom();
     state = applyServerEvent(state, { type: "match_over", payload: {} }).state;
-    const settings = {
-      scoreToWin: 15,
-      minAnswerLength: 4,
-      rounds: null,
-      minPlayers: 2,
-      maxPlayers: 2,
-      pointsTable: null,
-      pointsAfterTable: null,
-      countdownMs: 3000,
-      pickMs: 5000,
-      raceMs: 25000,
-      roundResultMs: 3000,
-    };
+    const settings = buildMatchSettings(GAME_MODES.DUEL_SPRINT);
+    const raceMs = MATCH_SETTINGS_LIMITS.raceMs.max;
     state = applyServerEvent(state, {
       type: "room_state",
       payload: {
@@ -187,13 +183,13 @@ describe("roomClient: Room Lobby, Return to Lobby, and Host updates", () => {
     assert.deepEqual(
       applyPlayerAction(state, {
         type: "updateRoomSettings",
-        settings: { raceMs: 30000 },
+        settings: { raceMs },
       }).effects,
       [
         {
           type: "emit",
           event: "update_room_settings",
-          payload: { roomCode: "ABCD", settings: { raceMs: 30000 } },
+          payload: { roomCode: "ABCD", settings: { raceMs } },
         },
       ]
     );
@@ -359,7 +355,7 @@ describe("roomClient: Duel Sprint & Blitz Match flow and effects", () => {
 });
 
 describe("roomClient: Royale unified roomPlayers and Rejoin hydration", () => {
-  it("updates unified roomPlayers on Royale match_over leaderboard", () => {
+  it("ranks the Royale match_over leaderboard and finds me on it", () => {
     let { state } = joinDuelRoom("p1", GAME_MODES.ROYALE);
     state = applyServerEvent(state, {
       type: "royale_state_update",
@@ -382,11 +378,15 @@ describe("roomClient: Royale unified roomPlayers and Rejoin hydration", () => {
       },
     });
     assert.equal(over.state.phase, "GAME_OVER");
-    assert.equal(over.state.roomPlayers.length, 2);
-    assert.equal(over.state.roomPlayers[0].name, "Bob");
-    assert.equal(over.state.roomPlayers[0].score, 15);
-    assert.equal(over.state.roomPlayers[1].isHost, true);
-    assert.equal(isSelfPlayer(over.state, over.state.roomPlayers[1]), true);
+    const { sorted } = getRoyaleStandings(over.state);
+    assert.deepEqual(
+      sorted.map((p) => [p.name, p.score, p.rank]),
+      [
+        ["Bob", 15, 1],
+        ["Alice", 10, 2],
+      ]
+    );
+    assert.equal(isSelfPlayer(over.state, sorted[1]), true);
   });
 
   it("ends a Royale with a sound that matches your result", () => {
@@ -408,6 +408,133 @@ describe("roomClient: Royale unified roomPlayers and Rejoin hydration", () => {
     assert.deepEqual(endSound(9, 4, true), [
       { type: "playSfx", sound: "lose" },
     ]);
+  });
+
+  const royaleOver = (leaderboard: LeaderboardEntry[]) =>
+    applyServerEvent(joinDuelRoom("p1", GAME_MODES.ROYALE).state, {
+      type: "match_over",
+      payload: { leaderboard, draw: false },
+    });
+
+  it("gives the win to the player who stayed over a higher-scoring Forfeit", () => {
+    const over = royaleOver([
+      { id: "sock-1", key: "k1", name: "Alice", score: 5, forfeited: false },
+      { id: null, key: "k2", name: "Bob", score: 20, forfeited: true },
+    ]);
+    const { sorted, winners } = getRoyaleStandings(over.state);
+    assert.deepEqual(over.effects, [{ type: "playSfx", sound: "win" }]);
+    assert.deepEqual(
+      winners.map((p) => p.name),
+      ["Alice"]
+    );
+    assert.deepEqual(
+      sorted.map((p) => [p.name, p.score, p.rank]),
+      [
+        ["Alice", 5, 1],
+        ["Bob", 20, 2],
+      ]
+    );
+  });
+
+  it("keeps a finished Royale's result when the winner leaves and a newcomer joins", () => {
+    let { state } = royaleOver([
+      { id: "sock-2", key: "k2", name: "Bob", score: 20 },
+      { id: "sock-1", key: "k1", name: "Alice", score: 5 },
+    ]);
+    const before = getRoyaleStandings(state);
+    state = applyServerEvent(state, {
+      type: "room_state",
+      payload: {
+        phase: "GAME_OVER",
+        players: [
+          makePlayer({ score: 5, inLobby: false }),
+          makePlayer({ id: "sock-3", key: "k3", name: "Cara" }),
+        ],
+      },
+    }).state;
+    assert.deepEqual(getRoyaleStandings(state), before);
+    assert.equal(getMatchResult(state), "lose");
+  });
+
+  it("restores a finished Royale's leaderboard from sync_state", () => {
+    const { state } = applyServerEvent(
+      joinDuelRoom("p1", GAME_MODES.ROYALE).state,
+      {
+        type: "sync_state",
+        payload: {
+          phase: "GAME_OVER",
+          leaderboard: [
+            { id: null, key: "k2", name: "Bob", score: 20 },
+            { id: "sock-1", key: "k1", name: "Alice", score: 5 },
+          ],
+          roomPlayers: [makePlayer({ score: 5, inLobby: false })],
+          preEndsAt: null,
+          pickEndsAt: null,
+          roundEndsAt: null,
+          resultEndsAt: null,
+          rematch: null,
+        },
+      }
+    );
+    assert.equal(getMatchResult(state), "lose");
+    assert.equal(getRoyaleStandings(state).winners[0].name, "Bob");
+  });
+
+  it("keeps a finished Match's mode and Match Settings until I return to the Lobby", () => {
+    const played = buildMatchSettings(GAME_MODES.DUEL_BLITZ);
+    const next = buildMatchSettings(GAME_MODES.ROYALE);
+    assert.notEqual(played.rounds, next.rounds);
+    let { state } = joinDuelRoom("p1", GAME_MODES.DUEL_BLITZ);
+    state = applyServerEvent(state, {
+      type: "pre_game",
+      payload: { endsAt: 1000, settings: played },
+    }).state;
+    state = applyServerEvent(state, {
+      type: "match_over",
+      payload: { winnerRole: "p1", scores: { p1: 3, p2: 1 }, round: 1 },
+    }).state;
+
+    const hostChangesSetup = (inLobby: boolean) =>
+      applyServerEvent(state, {
+        type: "room_state",
+        payload: {
+          mode: GAME_MODES.ROYALE,
+          phase: "GAME_OVER",
+          settings: next,
+          totalRounds: next.rounds,
+          draw: false,
+          players: [makePlayer({ inLobby })],
+        },
+      }).state;
+
+    const watching = hostChangesSetup(false);
+    assert.equal(watching.phase, "GAME_OVER");
+    assert.equal(watching.mode, GAME_MODES.DUEL_BLITZ);
+    assert.deepEqual(watching.matchSettings, played);
+    assert.equal(watching.totalRounds, played.rounds);
+
+    const back = hostChangesSetup(true);
+    assert.equal(back.phase, "LOBBY");
+    assert.equal(back.mode, GAME_MODES.ROYALE);
+    assert.deepEqual(back.matchSettings, next);
+    assert.equal(back.totalRounds, next.rounds);
+  });
+
+  it("has the Owlet cheer my Royale Finish and sulk at a rival's", () => {
+    const { state } = joinDuelRoom("p1", GAME_MODES.ROYALE);
+    const poseAfterFinishBy = (playerId: string) =>
+      deriveRacePose({
+        timeLeftMs: 10_000,
+        battleLog: applyServerEvent(
+          state,
+          { type: "royale_submission", payload: { playerId, points: 10 } },
+          { entryId: 500 }
+        ).state.battleLog,
+        now: 600,
+        iFinished: false,
+      });
+    assert.equal(poseAfterFinishBy("sock-1"), "cheer");
+    assert.equal(poseAfterFinishBy("sock-2"), "sulk");
   });
 
   it("hydrates Match state on sync_state and restores phase deadline on match_resumed", () => {

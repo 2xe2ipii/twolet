@@ -1,7 +1,7 @@
 import { Trophy, Clock, LogOut } from "lucide-react";
 import { getDuelPerspective } from "../../types";
 import type { GameState } from "../../types";
-import { isSelfPlayer } from "../../state/roomClient";
+import { getRoyaleStandings, isSelfPlayer } from "../../state/roomClient";
 import { SoundButton } from "../ui/SoundButton";
 
 export function GameHUD({
@@ -37,11 +37,11 @@ export function GameHUD({
 
   // --- ROYALE HUD ---
   if (state.mode === "ROYALE") {
-    const sorted = [...state.roomPlayers].sort((a, b) => b.score - a.score);
+    const { sorted } = getRoyaleStandings(state);
     const myIndex = sorted.findIndex((p) => isSelfPlayer(state, p));
 
     const myRank = myIndex !== -1 ? myIndex + 1 : "-";
-    const totalPlayers = state.roomPlayers.length;
+    const totalPlayers = sorted.length;
     const maxRounds = state.matchSettings?.rounds ?? state.totalRounds;
 
     return (

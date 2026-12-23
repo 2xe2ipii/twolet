@@ -367,4 +367,78 @@ describe("Per-player Return to Lobby and Ready toggle gating Host start (#12)", 
       RoomManager.handleLeaveRoom(io, room.code, room, sThird.id);
     });
   }
+
+  // The Host goes back to the Lobby and sets up something different while the
+  // guest is still on Match Over, then the guest reconnects.
+  function rejoinMatchOver(t, mode, settings, nextSetup) {
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    const { io, makeSocket, eventsBySocket } = createFakeIo();
+    const sHost = makeSocket("sock-host");
+    const sGuest = makeSocket("sock-guest");
+    const room = RoomManager.createHostRoom(io, sHost, { mode, name: "Alice" });
+    RoomManager.joinRoomByCode(io, sGuest, room.code, "Bob");
+    RoomManager.updateRoomSettings(io, room.code, room, sHost.id, { settings });
+    readyAll(io, room);
+    RoomManager.startMatch(io, room.code, room, sHost.id);
+    const guestKey = room.players[1].key;
+    const played = room.match.settings;
+    while (RoomManager.computePhase(room) !== PHASES.GAME_OVER) {
+      t.mock.timers.tick(room.wakeAt - Date.now());
+    }
+
+    RoomManager.returnToLobby(io, room.code, room, room.players[0].key);
+    assert.equal(
+      RoomManager.updateRoomSettings(
+        io,
+        room.code,
+        room,
+        sHost.id,
+        nextSetup(played)
+      ),
+      true
+    );
+    RoomManager.handleDisconnect(io, room.code, room, sGuest.id);
+    // Cara keeps the Room open while Alice, who was in the Match, leaves it
+    const nextUp = makeSocket("sock-cara");
+    RoomManager.joinRoomByCode(io, nextUp, room.code, "Cara");
+    RoomManager.handleLeaveRoom(io, room.code, room, sHost.id);
+    const sGuest2 = makeSocket("sock-guest-2");
+    RoomManager.handleRejoin(io, sGuest2, room.code, room, guestKey);
+    const sync = eventsBySocket
+      .get(sGuest2.id)
+      .find((e) => e.event === "sync_state").payload;
+    RoomManager.handleLeaveRoom(io, room.code, room, sGuest2.id);
+    RoomManager.handleLeaveRoom(io, room.code, room, nextUp.id);
+    return { sync, played };
+  }
+
+  it("shows a Rejoining player the finished Royale's own settings and leaderboard", (t) => {
+    const { sync, played } = rejoinMatchOver(
+      t,
+      MODES.ROYALE,
+      { rounds: 2 },
+      ({ rounds }) => ({ settings: { rounds: rounds + 5 } })
+    );
+    assert.equal(sync.phase, PHASES.GAME_OVER);
+    assert.deepEqual(sync.settings, played);
+    assert.equal(sync.totalRounds, played.rounds);
+    assert.deepEqual(
+      sync.leaderboard.map((e) => e.name),
+      ["Alice", "Bob"]
+    );
+  });
+
+  it("shows a Rejoining player the finished Duel after the Host switches to Royale", (t) => {
+    const { sync, played } = rejoinMatchOver(
+      t,
+      MODES.DUEL_BLITZ,
+      { rounds: 1 },
+      () => ({ mode: MODES.ROYALE })
+    );
+    assert.equal(sync.phase, PHASES.GAME_OVER);
+    assert.equal(sync.mode, MODES.DUEL_BLITZ);
+    assert.equal(sync.role, "p2");
+    assert.deepEqual(sync.settings, played);
+    assert.deepEqual(sync.names, { p1: "Alice", p2: "Bob" });
+  });
 });

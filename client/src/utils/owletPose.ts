@@ -19,19 +19,17 @@ const PANIC_THRESHOLD_MS = 5000;
 export function deriveRacePose({
   timeLeftMs,
   battleLog,
-  myRole,
   now,
   iFinished,
 }: {
   timeLeftMs: number;
   battleLog: GameState["battleLog"];
-  myRole: GameState["myRole"];
   now: number;
   iFinished: boolean;
 }): OwletPose {
   const latest = battleLog[battleLog.length - 1];
   if (latest && now - latest.id < REACTION_WINDOW_MS) {
-    const isMe = latest.by === "me" || latest.by === myRole;
+    const isMe = latest.by === "me";
     if (isMe && latest.isError) return "laugh";
     if (isMe && !latest.isError) return "cheer";
     if (!isMe && !latest.isError) return "sulk";
