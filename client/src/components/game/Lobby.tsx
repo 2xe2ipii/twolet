@@ -42,6 +42,7 @@ interface Props {
   state: GameState;
   soundButton: ReactNode;
   onCreate: (mode: GameMode) => void;
+  nameBlocked: boolean;
   canCreate: boolean;
   onRequireName: () => boolean;
   onJoin: (code: string) => void;
@@ -110,6 +111,7 @@ export function Lobby({
   state,
   soundButton,
   onCreate,
+  nameBlocked,
   canCreate,
   onRequireName,
   onJoin,
@@ -653,9 +655,20 @@ export function Lobby({
             onChange={(e) => setPlayerName(e.target.value.slice(0, 16))}
             placeholder="TYPE IT"
             aria-label="Your Name"
+            aria-invalid={nameBlocked}
+            aria-describedby={nameBlocked ? "name-blocked" : undefined}
             className="w-full bg-neutral-900 px-4 py-3 text-lg font-black uppercase tracking-[0.2em] text-white placeholder:text-neutral-500 outline-none shadow-[3px_3px_0_rgba(0,0,0,.22)] font-rubik-mono"
             style={{ textShadow: "0 1px 0 #555" }}
           />
+          {nameBlocked && (
+            <span
+              id="name-blocked"
+              role="alert"
+              className="mt-2 inline-block bg-[#F7B2BD] text-[#7a1030] px-2.5 py-1 text-sm font-black font-sans"
+            >
+              Pick another name
+            </span>
+          )}
         </label>
 
         {/* Primary CTA: Create Room (opens mode picker) */}

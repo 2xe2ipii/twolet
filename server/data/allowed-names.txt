@@ -1,0 +1,5 @@
+# Words in blocked-words.txt that are also people's real names, one per line.
+# A player can use these in their name, but they still never count as words in
+# a Match. Lines starting with # are ignored.
+hebe
+nance

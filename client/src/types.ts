@@ -161,6 +161,8 @@ export interface GameState {
   /** What losing the connection ended, until the player has been told. */
   lostOffline: "search" | "matchOffer" | null;
   pendingMatch: PendingMatch | null;
+  /** The last name the server refused, or "" if it hasn't refused one. */
+  blockedName: string;
 
   // Round Progress (Royale & Duel Blitz)
   currentRound: number;

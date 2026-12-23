@@ -17,6 +17,9 @@ import type {
 
 const SESSION_STORAGE_KEY = "wr_session";
 
+/** Long enough that "Spicy" isn't checked while it is still "Spic". */
+const NAME_CHECK_DELAY_MS = 300;
+
 function readSavedSession(): { roomCode: string; playerKey: string } | null {
   try {
     const raw = localStorage.getItem(SESSION_STORAGE_KEY);
@@ -222,6 +225,9 @@ export function useGameSocket(
     socket.on("rejoin_failed", () =>
       dispatchServerEvent({ type: "rejoin_failed" })
     );
+    socket.on("name_blocked", (payload) =>
+      dispatchServerEvent({ type: "name_blocked", payload })
+    );
     socket.on("names_update", (payload) =>
       dispatchServerEvent({ type: "names_update", payload })
     );
@@ -306,6 +312,14 @@ export function useGameSocket(
       dispatchAction({ type: "setName", playerName });
     }
   }, [playerName, state.roomCode, dispatchAction]);
+
+  useEffect(() => {
+    const id = setTimeout(
+      () => dispatchAction({ type: "checkName", playerName }),
+      NAME_CHECK_DELAY_MS
+    );
+    return () => clearTimeout(id);
+  }, [playerName, dispatchAction]);
 
   return {
     state,

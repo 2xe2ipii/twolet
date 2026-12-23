@@ -155,6 +155,7 @@ export type ServerWireEvent =
   | { type: "joined_room"; payload: JoinRoomPayload }
   | { type: "rejoined_room"; payload: JoinRoomPayload }
   | { type: "rejoin_failed" }
+  | { type: "name_blocked"; payload: { name: string } }
   | { type: "names_update"; payload: Names }
   | { type: "ready_status"; payload: ReadyStatus }
   | { type: "match_found"; payload: PendingMatch }
@@ -244,6 +245,7 @@ export type PlayerAction =
   | { type: "leaveQueue" }
   | { type: "acceptMatch" }
   | { type: "declineMatch" }
+  | { type: "checkName"; playerName: string }
   | { type: "setName"; playerName: string }
   | { type: "toggleReady" }
   | { type: "returnToLobby" }
@@ -256,6 +258,15 @@ const OPPONENT_TYPING_CLEAR_MS = 850;
 
 export function cleanPlayerName(name: string): string {
   return name.trim().replace(/\s+/g, " ").slice(0, 16);
+}
+
+/** Whether the server has refused this name, so the player must pick another. */
+export function isNameBlocked(
+  state: Pick<GameState, "blockedName">,
+  playerName: string
+): boolean {
+  const name = cleanPlayerName(playerName);
+  return name !== "" && name === state.blockedName;
 }
 
 export function normalizeWireMode(mode?: string): GameMode {
@@ -305,6 +316,7 @@ export function createInitialRoomState(): GameState {
     inQueue: false,
     lostOffline: null,
     pendingMatch: null,
+    blockedName: "",
     matchSettings: null,
     settingsLimits: null,
     maxPlayersByMode: null,
@@ -329,6 +341,7 @@ function resetRoomSession(state: GameState): GameState {
     // while an old Room was failing to Rejoin, and any Match Offer it led to.
     inQueue: state.inQueue,
     pendingMatch: state.pendingMatch,
+    blockedName: state.blockedName,
     matchWins: state.matchWins,
   };
 }
@@ -557,6 +570,12 @@ export function applyServerEvent(
       return {
         state: resetRoomSession(state),
         effects: [{ type: "clearSession" }],
+      };
+
+    case "name_blocked":
+      return {
+        state: { ...state, blockedName: event.payload.name },
+        effects: [],
       };
 
     case "names_update":
@@ -1225,6 +1244,16 @@ export function applyPlayerAction(
           },
         ],
       };
+
+    case "checkName": {
+      const name = cleanPlayerName(action.playerName);
+      return {
+        state,
+        effects: name
+          ? [{ type: "emit", event: "check_name", payload: { name } }]
+          : [],
+      };
+    }
 
     case "setName": {
       const name = cleanPlayerName(action.playerName);

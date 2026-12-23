@@ -10,6 +10,7 @@ import {
   getRoomStartEligibility,
   getRoyaleStandings,
   isHostPlayer,
+  isNameBlocked,
   isOpponentConnected,
   isSelfPlayer,
   rankRoyalePlayers,
@@ -123,6 +124,37 @@ describe("roomClient: connection, join, and session lifecycle", () => {
     });
     assert.equal(res.state.phase, "LOBBY");
     assert.deepEqual(res.effects, []);
+  });
+});
+
+describe("roomClient: blocked player names", () => {
+  const blocked = (name: string, state = createInitialRoomState()) =>
+    applyServerEvent(state, { type: "name_blocked", payload: { name } }).state;
+
+  it("asks the server about a name, but not about an empty one", () => {
+    const check = (playerName: string) =>
+      applyPlayerAction(createInitialRoomState(), {
+        type: "checkName",
+        playerName,
+      }).effects;
+    assert.deepEqual(check("  Bad   Name "), [
+      { type: "emit", event: "check_name", payload: { name: "Bad Name" } },
+    ]);
+    assert.deepEqual(check("   "), []);
+  });
+
+  it("blocks only the name the server refused, even if the reply is late", () => {
+    const state = blocked("Bad Name");
+    assert.equal(isNameBlocked(state, " Bad  Name "), true);
+    assert.equal(isNameBlocked(state, "Bad Names"), false);
+    assert.equal(isNameBlocked(createInitialRoomState(), ""), false);
+  });
+
+  it("still knows a name is blocked after leaving a Room", () => {
+    const inRoom = blocked("Bad Name", joinDuelRoom().state);
+    const { state } = applyPlayerAction(inRoom, { type: "leaveRoom" });
+    assert.equal(state.roomCode, "");
+    assert.equal(isNameBlocked(state, "Bad Name"), true);
   });
 });
 

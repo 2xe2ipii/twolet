@@ -1,5 +1,6 @@
 import { useCallback, useState, useEffect, useRef } from "react";
 import { useGameSocket } from "./hooks/useGameSocket";
+import { isNameBlocked } from "./state/roomClient";
 import { isActiveMatchPhase } from "./types";
 import { useAudio } from "./hooks/useAudio";
 import { useCountdownTicks } from "./hooks/useCountdownTicks";
@@ -171,9 +172,15 @@ export default function App() {
     leaveMatch();
   };
 
+  const nameBlocked = isNameBlocked(state, playerName);
+
   const requireName = () => {
     if (!playerName.trim()) {
       addToast("Type your name first!");
+      return false;
+    }
+    if (nameBlocked) {
+      addToast("Pick another name!");
       return false;
     }
     return true;
@@ -294,7 +301,8 @@ export default function App() {
                 />
               }
               onCreate={(mode) => requireName() && createRoom(mode)}
-              canCreate={Boolean(playerName.trim())}
+              nameBlocked={nameBlocked}
+              canCreate={Boolean(playerName.trim()) && !nameBlocked}
               onRequireName={() => requireName()}
               onJoin={(code) => requireName() && !!code && joinRoom(code)}
               onQueue={() => requireName() && joinQueue()}
