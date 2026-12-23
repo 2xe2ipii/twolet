@@ -153,6 +153,8 @@ export interface GameState {
   readyStatus: ReadyStatus;
   opponentTyping: boolean;
   rematchStatus: RematchStatus | null;
+  /** Waiting in the Quick Match queue. A Match Offer takes both players out. */
+  inQueue: boolean;
   pendingMatch: PendingMatch | null;
 
   // Round Progress (Royale & Duel Blitz)

@@ -703,6 +703,39 @@ describe("roomClient: outgoing player actions", () => {
       { type: "emit", event: "decline_match", payload: { matchId: "m-1" } },
     ]);
   });
+
+  it("is no longer searching once a Match Offer arrives, even if it falls through", () => {
+    let state = applyPlayerAction(createInitialRoomState(), {
+      type: "joinQueue",
+    }).state;
+    assert.equal(state.inQueue, true);
+    state = applyServerEvent(state, {
+      type: "match_found",
+      payload: {
+        matchId: "m-1",
+        expiresAt: constants.MATCH_OFFER_WINDOW_MS,
+        windowMs: constants.MATCH_OFFER_WINDOW_MS,
+      },
+    }).state;
+    state = applyServerEvent(state, {
+      type: "match_cancelled",
+      payload: { reason: "Opponent declined" },
+    }).state;
+    assert.equal(state.inQueue, false);
+  });
+
+  it("stops searching on Cancel, or when a new connection loses the queue place", () => {
+    const searching = applyPlayerAction(createInitialRoomState(), {
+      type: "joinQueue",
+    }).state;
+    const cancelled = applyPlayerAction(searching, { type: "leaveQueue" });
+    assert.equal(cancelled.state.inQueue, false);
+    const reconnected = applyServerEvent(searching, {
+      type: "connect",
+      socketId: "sock-2",
+    });
+    assert.equal(reconnected.state.inQueue, false);
+  });
 });
 
 describe("roomClient: absorbed selectors", () => {
