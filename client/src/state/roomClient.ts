@@ -158,7 +158,7 @@ export type ServerWireEvent =
   | { type: "names_update"; payload: Names }
   | { type: "ready_status"; payload: ReadyStatus }
   | { type: "match_found"; payload: PendingMatch }
-  | { type: "match_cancelled"; payload: { reason: string } }
+  | { type: "match_cancelled"; payload: { reason: string; searching: boolean } }
   | {
       type: "host_update";
       payload: { hostId?: string | null; hostKey?: string | null };
@@ -303,7 +303,7 @@ export function createInitialRoomState(): GameState {
     pausedRemainingMs: null,
     rematchStatus: null,
     inQueue: false,
-    searchLost: false,
+    lostOffline: null,
     pendingMatch: null,
     matchSettings: null,
     settingsLimits: null,
@@ -478,27 +478,37 @@ export function applyServerEvent(
           payload: ctx.savedSession,
         });
       }
-      if (state.searchLost) {
+      if (state.lostOffline) {
+        const what =
+          state.lostOffline === "search"
+            ? "your search ended"
+            : "the Match Offer was cancelled";
         effects.push({
           type: "toast",
-          message: "You lost connection, so your search ended.",
+          message: `You lost connection, so ${what}.`,
         });
       }
       return {
         // If inQueue is set here, Quick Match was pressed while offline, and
         // the socket sends that request now.
-        state: { ...state, mySocketId: event.socketId, searchLost: false },
+        state: { ...state, mySocketId: event.socketId, lostOffline: null },
         effects,
       };
     }
 
     case "disconnect":
-      // The queue holds connections, so losing this one loses the place in it.
+      // The queue and Match Offers hold connections, so losing this one ends
+      // both.
       return {
         state: {
           ...state,
           inQueue: false,
-          searchLost: state.inQueue || state.searchLost,
+          pendingMatch: null,
+          lostOffline: state.pendingMatch
+            ? "matchOffer"
+            : state.inQueue
+              ? "search"
+              : state.lostOffline,
         },
         effects: [],
       };
@@ -563,8 +573,14 @@ export function applyServerEvent(
       };
 
     case "match_cancelled":
+      // This player's own Decline crossed with the other player's.
+      if (!state.pendingMatch) return { state, effects: [] };
       return {
-        state: { ...state, pendingMatch: null },
+        state: {
+          ...state,
+          pendingMatch: null,
+          inQueue: event.payload.searching,
+        },
         effects: [{ type: "toast", message: event.payload.reason }],
       };
 
@@ -1173,7 +1189,7 @@ export function applyPlayerAction(
 
     case "joinQueue":
       return {
-        state: { ...state, inQueue: true, searchLost: false },
+        state: { ...state, inQueue: true, lostOffline: null },
         effects: [{ type: "emit", event: "join_queue" }],
       };
 

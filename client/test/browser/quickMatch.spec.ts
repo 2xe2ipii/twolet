@@ -17,7 +17,7 @@ async function winInOneRound(winner: Player, loser: Player) {
 
 // Everything about the queue is in one test: the server has a single queue, so
 // two of these at once would pair up each other's players.
-test("Quick Match: Searching, Decline, Accept and Rematch", async ({
+test("Quick Match: Searching, Match Offers and Rematch", async ({
   openPlayers,
 }) => {
   const [ada, bea] = await openPlayers("Ada", "Bea");
@@ -39,17 +39,39 @@ test("Quick Match: Searching, Decline, Accept and Rematch", async ({
   await bea.seesText("You lost connection, so your search ended.");
   await bea.screenshot("search-ended");
 
+  const getMatchOffer = async () => {
+    await all(both, (p) => p.sees("MATCH OFFER"));
+    await all(both, (p) => p.hears("match"));
+  };
+
   await all(both, (p) => p.click(QUICK_MATCH));
-  await all(both, (p) => p.sees("MATCH OFFER"));
-  await all(both, (p) => p.hears("match"));
+  await getMatchOffer();
   await bea.screenshot("match-offer");
   await bea.click("DECLINE");
-  await ada.seesText("Opponent declined");
+  await ada.seesText("Opponent declined. Searching again...");
 
-  // The offer took both out of the queue, so both can join it again.
-  await all(both, (p) => p.click(QUICK_MATCH));
-  await all(both, (p) => p.sees("MATCH OFFER"));
-  await all(both, (p) => p.hears("match"));
+  // From here on Ada never presses Quick Match, but is still Searching.
+  await ada.seesText("Searching Duel Sprint...");
+  await ada.screenshot("searching-again");
+  await bea.click(QUICK_MATCH);
+  await getMatchOffer();
+  await bea.losesConnection();
+  await Promise.all([
+    ada.seesText("Opponent disconnected. Searching again..."),
+    bea.seesText("You lost connection, so the Match Offer was cancelled."),
+  ]);
+
+  await bea.click(QUICK_MATCH);
+  await getMatchOffer();
+  await ada.click("ACCEPT");
+  await Promise.all([
+    ada.seesText("Opponent didn't answer. Searching again..."),
+    bea.seesText("Match Offer expired. Press Quick Match to search again."),
+  ]);
+  await bea.screenshot("offer-expired");
+
+  await bea.click(QUICK_MATCH);
+  await getMatchOffer();
   await ada.click("ACCEPT");
   await ada.seesText("WAITING FOR RIVAL...");
   await ada.screenshot("match-offer-accepted");

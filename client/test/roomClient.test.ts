@@ -704,26 +704,6 @@ describe("roomClient: outgoing player actions", () => {
     ]);
   });
 
-  it("is no longer searching once a Match Offer arrives, even if it falls through", () => {
-    let state = applyPlayerAction(createInitialRoomState(), {
-      type: "joinQueue",
-    }).state;
-    assert.equal(state.inQueue, true);
-    state = applyServerEvent(state, {
-      type: "match_found",
-      payload: {
-        matchId: "m-1",
-        expiresAt: constants.MATCH_OFFER_WINDOW_MS,
-        windowMs: constants.MATCH_OFFER_WINDOW_MS,
-      },
-    }).state;
-    state = applyServerEvent(state, {
-      type: "match_cancelled",
-      payload: { reason: "Opponent declined" },
-    }).state;
-    assert.equal(state.inQueue, false);
-  });
-
   const search = (state = createInitialRoomState()) =>
     applyPlayerAction(state, { type: "joinQueue" }).state;
   const loseConnection = (state: GameState) =>
@@ -732,6 +712,52 @@ describe("roomClient: outgoing player actions", () => {
     applyServerEvent(state, { type: "connect", socketId: "sock-2" });
   const toasts = ({ effects }: ReturnType<typeof connect>) =>
     effects.flatMap((e) => (e.type === "toast" ? [e.message] : []));
+
+  const getMatchOffer = (state: GameState) =>
+    applyServerEvent(state, {
+      type: "match_found",
+      payload: {
+        matchId: "m-1",
+        expiresAt: constants.MATCH_OFFER_WINDOW_MS,
+        windowMs: constants.MATCH_OFFER_WINDOW_MS,
+      },
+    }).state;
+  const fallThrough = (state: GameState, searching: boolean) =>
+    applyServerEvent(state, {
+      type: "match_cancelled",
+      payload: { reason: "What happened", searching },
+    });
+
+  it("is Searching after a Match Offer falls through only if the server says so", () => {
+    const offered = getMatchOffer(search());
+    assert.equal(offered.inQueue, false);
+    for (const searching of [true, false]) {
+      const after = fallThrough(offered, searching);
+      assert.equal(after.state.pendingMatch, null);
+      assert.equal(after.state.inQueue, searching);
+      assert.deepEqual(toasts(after), ["What happened"]);
+    }
+  });
+
+  it("does not go back to Searching if both players declined at once", () => {
+    const declined = applyPlayerAction(getMatchOffer(search()), {
+      type: "declineMatch",
+    }).state;
+    const after = fallThrough(declined, true);
+    assert.equal(after.state.inQueue, false);
+    assert.deepEqual(toasts(after), []);
+  });
+
+  it("clears the Match Offer when the connection is lost, and says so once back online", () => {
+    const offline = loseConnection(getMatchOffer(search()));
+    assert.equal(offline.pendingMatch, null);
+    const back = connect(offline);
+    assert.equal(back.state.inQueue, false);
+    assert.deepEqual(toasts(back), [
+      "You lost connection, so the Match Offer was cancelled.",
+    ]);
+    assert.deepEqual(toasts(connect(loseConnection(back.state))), []);
+  });
 
   for (const type of [
     "room_created",
