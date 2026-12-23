@@ -7,7 +7,7 @@ import { OWLET_LINES, deriveRacePose } from "../../utils/owletPose";
 import {
   Cutout,
   FuseTimer,
-  Ransom,
+  RansomWord,
   Tape,
   TornBubble,
 } from "../ui/CollagePrimitives";
@@ -117,14 +117,7 @@ export function Racing({
       <div className="shrink-0 mt-6 md:mt-7 flex flex-col items-center gap-2 w-full max-w-xl">
         <div className="flex min-h-[60px] w-full items-center justify-center px-2">
           {currentInput ? (
-            <Ransom
-              text={currentInput}
-              className="text-center"
-              singleLine={currentInput.length <= 16}
-              maxSize="2.25rem"
-              minSize="0.85rem"
-              size="text-xl sm:text-2xl"
-            />
+            <RansomWord text={currentInput} maxSize="2.25rem" />
           ) : (
             <span className="border-b-2 border-dashed border-neutral-800 px-6 pb-1 text-base sm:text-lg font-bold text-neutral-700 font-typewriter whitespace-nowrap">
               ✂ - - - cut a word - - -

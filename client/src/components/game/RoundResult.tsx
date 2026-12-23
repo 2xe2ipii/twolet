@@ -8,6 +8,7 @@ import {
   FuseTimer,
   PaperCard,
   Ransom,
+  RansomWord,
   Tape,
   TornBubble,
 } from "../ui/CollagePrimitives";
@@ -220,12 +221,9 @@ export function RoundResult({ state }: { state: GameState }) {
           ) : (
             <div className="space-y-3 pt-1">
               <div>
-                <Ransom
+                <RansomWord
                   text={(result.word || "").toUpperCase()}
-                  singleLine={(result.word || "").length <= 16}
                   maxSize="2.75rem"
-                  minSize="0.85rem"
-                  size="text-2xl sm:text-3xl"
                 />
               </div>
               {typeof result.points === "number" && result.points > 0 && (

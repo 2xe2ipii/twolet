@@ -52,6 +52,9 @@ const MATCH_SETTINGS_LIMITS = Object.freeze({
   roundResultMs: Object.freeze({ min: 1000, max: 15000 }),
 });
 
+/** A Royale only deals Letter Pairs with at least this many everyday Answers. */
+const FAIR_PAIR_EVERYDAY_ANSWERS = 5;
+
 const ROUNDS_LIMITS = MATCH_SETTINGS_LIMITS.rounds;
 
 function clampInteger(value, limits, fallback) {
@@ -86,6 +89,7 @@ module.exports = {
   DEFAULT_MATCH_SETTINGS,
   MATCH_SETTINGS_LIMITS,
   ROUNDS_LIMITS,
+  FAIR_PAIR_EVERYDAY_ANSWERS,
   QUICK_MATCH_SETTINGS,
   buildMatchSettings,
 };

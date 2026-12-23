@@ -1,7 +1,6 @@
 // utils.js
-const checkWord = require("check-word");
 const { MATCH_SETTINGS_LIMITS } = require("./matchSettings");
-const words = checkWord("en");
+const { isWord } = require("./dictionary");
 
 const normalizeCode = (code) =>
   String(code || "")
@@ -38,7 +37,7 @@ const validateMove = (word, letter1, letter2, minLength) => {
     return { isValid: false, reason: `Min ${effectiveMinLength} chars` };
   }
 
-  if (!words.check(cleanWord)) {
+  if (!isWord(cleanWord)) {
     return { isValid: false, reason: "Not a word" };
   }
 

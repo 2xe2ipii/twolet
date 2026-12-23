@@ -153,6 +153,8 @@ export interface GameState {
   readyStatus: ReadyStatus;
   opponentTyping: boolean;
   rematchStatus: RematchStatus | null;
+  /** Waiting in the Quick Match queue. A Match Offer takes both players out. */
+  inQueue: boolean;
   pendingMatch: PendingMatch | null;
 
   // Round Progress (Royale & Duel Blitz)
@@ -169,6 +171,8 @@ export interface GameState {
   resultEndsAt: number | null;
   activeLetters: string[];
   lockedLetter: string | null;
+  /** The picked letters no word fits, while both players pick again. */
+  impossiblePair: string[] | null;
   claimedWords: ClaimedWord[];
   battleLog: LogEntry[];
   matchWord: string;

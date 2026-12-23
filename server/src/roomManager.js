@@ -623,6 +623,9 @@ const emitDuelMessage = (io, code, room, msg) => {
         ...(typeof msg.payload.round === "number"
           ? { round: msg.payload.round }
           : {}),
+        ...(msg.payload.impossiblePair
+          ? { impossiblePair: msg.payload.impossiblePair }
+          : {}),
       });
       break;
     case "Race":

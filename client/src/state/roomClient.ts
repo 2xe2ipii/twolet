@@ -174,7 +174,14 @@ export type ServerWireEvent =
       type: "pre_game";
       payload: { endsAt: number | null; settings?: MatchSettings | null };
     }
-  | { type: "pick_start"; payload: { endsAt: number | null; round?: number } }
+  | {
+      type: "pick_start";
+      payload: {
+        endsAt: number | null;
+        round?: number;
+        impossiblePair?: string[];
+      };
+    }
   | {
       type: "round_start";
       payload: {
@@ -279,6 +286,7 @@ export function createInitialRoomState(): GameState {
     resultEndsAt: null,
     activeLetters: [],
     lockedLetter: null,
+    impossiblePair: null,
     claimedWords: [],
     battleLog: [],
     opponentTyping: false,
@@ -293,6 +301,7 @@ export function createInitialRoomState(): GameState {
     matchPaused: false,
     pausedRemainingMs: null,
     rematchStatus: null,
+    inQueue: false,
     pendingMatch: null,
     matchSettings: null,
     settingsLimits: null,
@@ -314,6 +323,8 @@ function resetRoomSession(state: GameState): GameState {
     ...createInitialRoomState(),
     mySocketId: state.mySocketId,
     onlineCount: state.onlineCount,
+    // Only a Match Offer, Cancel or a lost connection ends the search.
+    inQueue: state.inQueue,
     matchWins: state.matchWins,
   };
 }
@@ -465,7 +476,8 @@ export function applyServerEvent(
         });
       }
       return {
-        state: { ...state, mySocketId: event.socketId },
+        // The queue holds connections, so a new one is not in it.
+        state: { ...state, mySocketId: event.socketId, inQueue: false },
         effects,
       };
     }
@@ -524,7 +536,7 @@ export function applyServerEvent(
 
     case "match_found":
       return {
-        state: { ...state, pendingMatch: event.payload },
+        state: { ...state, pendingMatch: event.payload, inQueue: false },
         effects: [{ type: "playSfx", sound: "match" }],
       };
 
@@ -712,11 +724,12 @@ export function applyServerEvent(
 
     case "pick_start": {
       if (!inRoom) return { state, effects: [] };
-      const { endsAt, round } = event.payload;
+      const { endsAt, round, impossiblePair } = event.payload;
       return {
         state: {
           ...state,
           phase: "PICKING",
+          impossiblePair: impossiblePair ?? null,
           pickEndsAt: endsAt,
           preEndsAt: null,
           roundEndsAt: null,
@@ -1137,10 +1150,16 @@ export function applyPlayerAction(
     }
 
     case "joinQueue":
-      return { state, effects: [{ type: "emit", event: "join_queue" }] };
+      return {
+        state: { ...state, inQueue: true },
+        effects: [{ type: "emit", event: "join_queue" }],
+      };
 
     case "leaveQueue":
-      return { state, effects: [{ type: "emit", event: "leave_queue" }] };
+      return {
+        state: { ...state, inQueue: false },
+        effects: [{ type: "emit", event: "leave_queue" }],
+      };
 
     case "acceptMatch":
       if (!state.pendingMatch) return { state, effects: [] };

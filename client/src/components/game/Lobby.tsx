@@ -124,7 +124,6 @@ export function Lobby({
   onLeaveRoom,
 }: Props) {
   const [inputCode, setInputCode] = useState("");
-  const [queueStarted, setQueueStarted] = useState(false);
   const [queueTime, setQueueTime] = useState(0);
   const [offerNow, setOfferNow] = useState(() => Date.now());
   const [acceptedMatchId, setAcceptedMatchId] = useState<string | null>(null);
@@ -137,7 +136,7 @@ export function Lobby({
   const hasAccepted = Boolean(
     state.pendingMatch && acceptedMatchId === state.pendingMatch.matchId
   );
-  const isQueuing = queueStarted && !state.pendingMatch && !state.roomCode;
+  const isQueuing = state.inQueue && !state.roomCode;
 
   useEffect(() => {
     const dialog = modeDialogRef.current;
@@ -232,8 +231,6 @@ export function Lobby({
                 onClick={() => {
                   if (state.pendingMatch)
                     setAcceptedMatchId(state.pendingMatch.matchId);
-                  setQueueStarted(false);
-                  setQueueTime(0);
                   onAccept();
                 }}
                 className="py-3.5 bg-[#70C1B3] text-neutral-900 font-black text-sm shadow-[3px_4px_0_rgba(0,0,0,.25)] active:translate-y-0.5 font-rubik-mono cursor-pointer"
@@ -731,8 +728,6 @@ export function Lobby({
               type="button"
               onClick={() => {
                 onLeaveQueue();
-                setQueueStarted(false);
-                setQueueTime(0);
               }}
               className="px-2.5 py-1 bg-[#F7B2BD] text-[#7a1030] text-[11px] font-black uppercase tracking-wider cursor-pointer"
             >
@@ -749,7 +744,6 @@ export function Lobby({
               }
               onQueue();
               setQueueTime(0);
-              setQueueStarted(true);
             }}
             className="w-full border-2 border-dashed border-neutral-900/35 bg-[#FFFDF7]/65 hover:bg-[#FFFDF7] px-4 py-2.5 flex items-center justify-between text-neutral-800 shadow-[2px_3px_0_rgba(0,0,0,.1)] transition cursor-pointer"
           >

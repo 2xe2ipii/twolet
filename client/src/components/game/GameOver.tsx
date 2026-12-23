@@ -11,7 +11,13 @@ import type { GameState } from "../../types";
 import { Crown, Medal, Scale } from "lucide-react";
 import { Owlet } from "../ui/Owlet";
 import { OWLET_LINES } from "../../utils/owletPose";
-import { PaperCard, Ransom, Tape, TornBubble } from "../ui/CollagePrimitives";
+import {
+  PaperCard,
+  Ransom,
+  RansomWord,
+  Tape,
+  TornBubble,
+} from "../ui/CollagePrimitives";
 
 const RESULT_POSE = { win: "gloat", lose: "sulk", draw: "smug" } as const;
 
@@ -229,12 +235,9 @@ export function GameOver({
               WINNING WORD
             </div>
             <div>
-              <Ransom
+              <RansomWord
                 text={state.matchWord.toUpperCase()}
-                singleLine={state.matchWord.length <= 16}
                 maxSize="1.875rem"
-                minSize="0.85rem"
-                size="text-xl sm:text-2xl"
               />
             </div>
             {typeof state.matchPoints === "number" && state.matchPoints > 0 && (

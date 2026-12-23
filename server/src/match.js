@@ -1,5 +1,6 @@
 const { REJOIN_GRACE_MS } = require("./constants");
 const { randomLetter: defaultRandomLetter, validateMove } = require("./utils");
+const { hasAnswer, isFairPair } = require("./dictionary");
 const { MATCH_SETTINGS_LIMITS } = require("./matchSettings");
 
 const MIN_ANSWER_LENGTH_FLOOR = MATCH_SETTINGS_LIMITS.minAnswerLength.min;
@@ -130,7 +131,11 @@ function noOp(match) {
   };
 }
 
-function enterPick(match, now) {
+function nextPickRound(match) {
+  return match.mode === MATCH_MODES.DUEL_BLITZ ? match.round + 1 : match.round;
+}
+
+function enterPick(match, now, round = nextPickRound(match)) {
   const endsAt = now + match.settings.pickMs;
   const isBlitz = match.mode === MATCH_MODES.DUEL_BLITZ;
   const next = {
@@ -138,7 +143,7 @@ function enterPick(match, now) {
     phase: MATCH_PHASES.PICK,
     phaseEndsAt: endsAt,
     letterPair: [],
-    round: isBlitz ? match.round + 1 : match.round,
+    round,
     claimedWords: isBlitz ? [] : match.claimedWords,
     roundWinnerKey: null,
     roundWinningWord: null,
@@ -156,10 +161,25 @@ function enterPick(match, now) {
         {
           to: "all",
           type: "Pick",
-          payload: isBlitz ? { endsAt, round: next.round } : { endsAt },
+          payload: isBlitz ? { endsAt, round } : { endsAt },
         },
       ],
       wakeAt: endsAt,
+    },
+  };
+}
+
+/** Both letters are in, but no word fits them: the same Round picks again. */
+function retryPick(match, impossiblePair, now) {
+  const { match: next, effects } = enterPick(match, now, match.round);
+  const [message] = effects.messages;
+  return {
+    match: next,
+    effects: {
+      ...effects,
+      messages: [
+        { ...message, payload: { ...message.payload, impossiblePair } },
+      ],
     },
   };
 }
@@ -200,7 +220,13 @@ function enterRace(match, letterPair, now) {
 
 function enterRoyaleRace(match, round, randomLetter, now) {
   const endsAt = now + match.settings.raceMs;
-  const letterPair = [randomLetter(), randomLetter()];
+  const minAnswerLength = effectiveMinAnswerLength(
+    match.settings.minAnswerLength
+  );
+  let letterPair;
+  do {
+    letterPair = [randomLetter(), randomLetter()];
+  } while (!isFairPair(letterPair, minAnswerLength));
   const next = {
     ...match,
     phase: MATCH_PHASES.RACE,
@@ -253,6 +279,12 @@ function handlePick(match, action, now) {
 
   if (players.every((p) => p.pickedLetter !== null)) {
     const letterPair = players.map((p) => p.pickedLetter);
+    const minAnswerLength = effectiveMinAnswerLength(
+      match.settings.minAnswerLength
+    );
+    if (!hasAnswer(letterPair, minAnswerLength)) {
+      return retryPick(next, letterPair, now);
+    }
     return enterRace(next, letterPair, now);
   }
 
@@ -1065,10 +1097,17 @@ function act(match, action, now, deps = {}) {
       return enterPick(current, now);
     }
     if (current.phase === MATCH_PHASES.PICK) {
-      const players = current.players.map((p) =>
-        p.pickedLetter !== null ? p : { ...p, pickedLetter: randomLetter() }
+      const minAnswerLength = effectiveMinAnswerLength(
+        current.settings.minAnswerLength
       );
-      const letterPair = players.map((p) => p.pickedLetter);
+      let players;
+      let letterPair;
+      do {
+        players = current.players.map((p) =>
+          p.pickedLetter !== null ? p : { ...p, pickedLetter: randomLetter() }
+        );
+        letterPair = players.map((p) => p.pickedLetter);
+      } while (!hasAnswer(letterPair, minAnswerLength));
       return enterRace({ ...current, players }, letterPair, now);
     }
     if (current.phase === MATCH_PHASES.RACE) {

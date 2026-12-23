@@ -5,6 +5,7 @@
     "dev": "trap 'kill 0' EXIT; npm --prefix server run dev & npm --prefix client run dev & wait",
     "test:server": "npm --prefix server test",
     "test:client": "node --test --test-reporter=dot client/test/*.test.ts",
+    "test:browser": "npm --prefix client run test:browser",
     "test": "npm run test:server && npm run test:client",
     "typecheck": "npm --prefix client run typecheck",
     "build": "npm --prefix client run build",

@@ -15,7 +15,7 @@ import {
   rankRoyalePlayers,
 } from "../src/state/roomClient.ts";
 import { GAME_MODES } from "../src/types.ts";
-import type { LeaderboardEntry, RoomPlayer } from "../src/types.ts";
+import type { GameState, LeaderboardEntry, RoomPlayer } from "../src/types.ts";
 import constants from "../../server/src/constants.js";
 import { deriveRacePose } from "../src/utils/owletPose.ts";
 import {
@@ -703,6 +703,51 @@ describe("roomClient: outgoing player actions", () => {
       { type: "emit", event: "decline_match", payload: { matchId: "m-1" } },
     ]);
   });
+
+  it("is no longer searching once a Match Offer arrives, even if it falls through", () => {
+    let state = applyPlayerAction(createInitialRoomState(), {
+      type: "joinQueue",
+    }).state;
+    assert.equal(state.inQueue, true);
+    state = applyServerEvent(state, {
+      type: "match_found",
+      payload: {
+        matchId: "m-1",
+        expiresAt: constants.MATCH_OFFER_WINDOW_MS,
+        windowMs: constants.MATCH_OFFER_WINDOW_MS,
+      },
+    }).state;
+    state = applyServerEvent(state, {
+      type: "match_cancelled",
+      payload: { reason: "Opponent declined" },
+    }).state;
+    assert.equal(state.inQueue, false);
+  });
+
+  it("is still searching after leaving a Room, because the queue place is kept", () => {
+    let state = applyPlayerAction(createInitialRoomState(), {
+      type: "joinQueue",
+    }).state;
+    state = applyServerEvent(state, {
+      type: "room_created",
+      payload: { code: "ABCD", playerKey: "k1", mode: GAME_MODES.ROYALE },
+    }).state;
+    state = applyPlayerAction(state, { type: "leaveRoom" }).state;
+    assert.equal(state.inQueue, true);
+  });
+
+  it("stops searching on Cancel, or when a new connection loses the queue place", () => {
+    const searching = applyPlayerAction(createInitialRoomState(), {
+      type: "joinQueue",
+    }).state;
+    const cancelled = applyPlayerAction(searching, { type: "leaveQueue" });
+    assert.equal(cancelled.state.inQueue, false);
+    const reconnected = applyServerEvent(searching, {
+      type: "connect",
+      socketId: "sock-2",
+    });
+    assert.equal(reconnected.state.inQueue, false);
+  });
 });
 
 describe("roomClient: absorbed selectors", () => {
@@ -840,5 +885,20 @@ describe("roomClient: absorbed selectors", () => {
       ),
       { canStart: true, disabledReason: "" }
     );
+  });
+});
+
+describe("an impossible Letter Pair", () => {
+  it("is shown while both players pick again, and forgotten at the next Pick", () => {
+    const pick = (state: GameState, pair?: string[]) =>
+      applyServerEvent(state, {
+        type: "pick_start",
+        payload: { endsAt: 1, ...(pair ? { impossiblePair: pair } : {}) },
+      }).state;
+
+    const retry = pick(joinDuelRoom().state, ["B", "Q"]);
+    assert.equal(retry.phase, "PICKING");
+    assert.deepEqual(retry.impossiblePair, ["B", "Q"]);
+    assert.equal(pick(retry).impossiblePair, null);
   });
 });

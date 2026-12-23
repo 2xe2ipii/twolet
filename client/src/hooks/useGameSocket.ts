@@ -38,10 +38,9 @@ export function useGameSocket(
 ) {
   const [state, setState] = useState<GameState>(createInitialRoomState);
 
+  // The newest state, set only where setState is called. Copying the rendered
+  // state back here would erase a message that arrived since that render.
   const stateRef = useRef(state);
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
 
   const playerNameRef = useRef(playerName);
   useEffect(() => {

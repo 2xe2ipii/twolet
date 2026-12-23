@@ -30,7 +30,7 @@ const srcRestrictions = [
 ];
 
 export default defineConfig([
-  globalIgnores(["dist"]),
+  globalIgnores(["dist", ".browser-test"]),
   {
     files: ["**/*.{ts,tsx}"],
     extends: [
