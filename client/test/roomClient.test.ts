@@ -787,6 +787,14 @@ describe("roomClient: outgoing player actions", () => {
     assert.equal(notRejoined.inQueue, true);
   });
 
+  it("keeps a Match Offer when an old Room can't be Rejoined", () => {
+    const offered = getMatchOffer(search());
+    const notRejoined = applyServerEvent(offered, {
+      type: "rejoin_failed",
+    }).state;
+    assert.deepEqual(notRejoined.pendingMatch, offered.pendingMatch);
+  });
+
   it("stops Searching on Cancel", () => {
     const cancelled = applyPlayerAction(search(), { type: "leaveQueue" });
     assert.equal(cancelled.state.inQueue, false);

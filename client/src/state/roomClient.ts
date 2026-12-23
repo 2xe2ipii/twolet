@@ -325,9 +325,10 @@ function resetRoomSession(state: GameState): GameState {
     ...createInitialRoomState(),
     mySocketId: state.mySocketId,
     onlineCount: state.onlineCount,
-    // Entering a Room already ended the search. This keeps one started while
-    // an old Room was failing to Rejoin.
+    // Entering a Room already ended both of these. This keeps a search started
+    // while an old Room was failing to Rejoin, and any Match Offer it led to.
     inQueue: state.inQueue,
+    pendingMatch: state.pendingMatch,
     matchWins: state.matchWins,
   };
 }
@@ -479,13 +480,13 @@ export function applyServerEvent(
         });
       }
       if (state.lostOffline) {
-        const what =
+        const whatEnded =
           state.lostOffline === "search"
             ? "your search ended"
             : "the Match Offer was cancelled";
         effects.push({
           type: "toast",
-          message: `You lost connection, so ${what}.`,
+          message: `You lost connection, so ${whatEnded}.`,
         });
       }
       return {

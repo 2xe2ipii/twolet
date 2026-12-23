@@ -1470,11 +1470,16 @@ const leaveQueue = (socketId) => {
   queue = queue.filter((s) => s.id !== socketId);
 };
 
+const removeMatchOffer = (offer) => {
+  clearTimeout(offer.timer);
+  delete matchOffers[offer.id];
+};
+
 /** Puts a player whose Match Offer fell through back at the front. */
-const searchAgain = (io, socket, what) => {
+const searchAgain = (io, socket, whatHappened) => {
   // Tell them first: they may get their next Match Offer straight away.
   socket.emit("match_cancelled", {
-    reason: `${what}. Searching again...`,
+    reason: `${whatHappened}. Searching again...`,
     searching: true,
   });
   queue.unshift(socket);
@@ -1489,8 +1494,7 @@ const stopSearching = (io, socketId, why) => {
   leaveQueue(socketId);
   const offer = pendingMatchOffer(socketId);
   if (!offer) return;
-  clearTimeout(offer.timer);
-  delete matchOffers[offer.id];
+  removeMatchOffer(offer);
   const other = offer.p1.id === socketId ? offer.p2 : offer.p1;
   searchAgain(io, other, `Opponent ${why}`);
 };
@@ -1543,9 +1547,8 @@ const handleAcceptMatch = (io, socket, matchId) => {
   });
 
   if (m.p1Accepted && m.p2Accepted) {
-    clearTimeout(m.timer);
+    removeMatchOffer(m);
     finalizeMatch(io, m);
-    delete matchOffers[matchId];
   }
 };
 

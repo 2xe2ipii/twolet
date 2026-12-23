@@ -265,7 +265,7 @@ describe("Searching", () => {
       assert.deepEqual(pairedWithNewcomer(), []);
     });
 
-    it("ignores a Decline from someone who wasn't offered the Match", () => {
+    it("ignores a Decline from someone who isn't in the Match Offer", () => {
       RoomManager.handleDeclineMatch(io, cat, latestOffer(ada));
       assert.deepEqual(told(ada), []);
     });
