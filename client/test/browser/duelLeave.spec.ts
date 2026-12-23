@@ -15,7 +15,7 @@ test("A player leaves a Duel mid-Match", async ({ openPlayers }) => {
   await all(both, (p) => p.hearsTicks("Countdown"));
 
   await ada.leavesMatch();
-  await ada.seesMatchOver("lose", "WINNER");
+  await ada.seesMatchOver("lose", "WINNER", bea);
   await bea.seesMatchOver("win", "YOU WIN");
   await all(both, (p) => p.seesText("BY FORFEIT"));
 

@@ -1,4 +1,4 @@
-import { all, pickLetters, test } from "./player.ts";
+import { all, pickLetters, test, WINNING_ANSWER } from "./player.ts";
 
 test("Duel Sprint from creating a Room to Match Over", async ({
   openPlayers,
@@ -56,7 +56,8 @@ test("Duel Sprint from creating a Room to Match Over", async ({
     [ada, "c"],
     [bea, "y"],
   ]);
-  await bea.submits("counterrevolutionary");
+  await bea.submits(WINNING_ANSWER);
   await bea.seesMatchOver("win", "YOU WIN");
-  await ada.seesMatchOver("lose", "WINNER");
+  await ada.seesMatchOver("lose", "WINNER", bea);
+  await all(both, (p) => p.ignoresRaceTicks());
 });

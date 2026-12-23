@@ -315,6 +315,8 @@ function resetRoomSession(state: GameState): GameState {
     ...createInitialRoomState(),
     mySocketId: state.mySocketId,
     onlineCount: state.onlineCount,
+    // Only a Match Offer, Cancel or a lost connection ends the search.
+    inQueue: state.inQueue,
     matchWins: state.matchWins,
   };
 }

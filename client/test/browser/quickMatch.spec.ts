@@ -1,10 +1,7 @@
-import { all, pickLetters, test } from "./player.ts";
+import { all, pickLetters, test, WINNING_ANSWER } from "./player.ts";
 import type { Player } from "./player.ts";
 
 const QUICK_MATCH = "Quick Match · Duel Sprint Solo queue";
-
-/** Long enough to reach the Score to win in one Round. */
-const WINNING_ANSWER = "counterrevolutionary";
 
 async function winInOneRound(winner: Player, loser: Player) {
   await pickLetters([
@@ -14,7 +11,7 @@ async function winInOneRound(winner: Player, loser: Player) {
   await all([winner, loser], (p) => p.hearsTicks("Countdown"));
   await winner.submits(WINNING_ANSWER);
   await winner.seesMatchOver("win", "YOU WIN");
-  await loser.seesMatchOver("lose", "WINNER");
+  await loser.seesMatchOver("lose", "WINNER", winner);
   await all([winner, loser], (p) => p.ignoresRaceTicks());
 }
 

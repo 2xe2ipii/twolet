@@ -1,5 +1,3 @@
-import type { SoundKey } from "../../src/state/roomClient.ts";
-
 export interface SoundLog {
   /** The name of every sound started, oldest first. */
   played: string[];
@@ -14,8 +12,6 @@ declare global {
     soundLog: SoundLog;
   }
 }
-
-export type Sound = SoundKey;
 
 /**
  * Runs in the page before the game loads. Follows each sound file from its

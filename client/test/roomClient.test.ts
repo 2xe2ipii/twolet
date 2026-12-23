@@ -724,6 +724,18 @@ describe("roomClient: outgoing player actions", () => {
     assert.equal(state.inQueue, false);
   });
 
+  it("is still searching after leaving a Room, because the queue place is kept", () => {
+    let state = applyPlayerAction(createInitialRoomState(), {
+      type: "joinQueue",
+    }).state;
+    state = applyServerEvent(state, {
+      type: "room_created",
+      payload: { code: "ABCD", playerKey: "k1", mode: GAME_MODES.ROYALE },
+    }).state;
+    state = applyPlayerAction(state, { type: "leaveRoom" }).state;
+    assert.equal(state.inQueue, true);
+  });
+
   it("stops searching on Cancel, or when a new connection loses the queue place", () => {
     const searching = applyPlayerAction(createInitialRoomState(), {
       type: "joinQueue",

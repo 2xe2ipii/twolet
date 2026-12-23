@@ -46,8 +46,8 @@ test("Royale from creating a Room to Match Over, then a Draw", async ({
   await cal.submits("chat");
   await all([ada, bea], (p) => p.hears("rival"));
   await cal.hears("point");
-  await ada.seesMatchOver("win", "WINNER");
-  await all([bea, cal], (p) => p.seesMatchOver("lose", "WINNER"));
+  await ada.seesMatchOver("win", "WINNER", ada);
+  await all([bea, cal], (p) => p.seesMatchOver("lose", "WINNER", ada));
   await all(everyone, (p) => p.seesStandings(["#1 Ada", "#2 Bea", "#3 Cal"]));
 
   await all(everyone, (p) => p.ignoresRaceTicks());
@@ -88,6 +88,7 @@ test("The leader of a Royale leaves mid-Match", async ({ openPlayers }) => {
   await all(stayed, (p) => p.seesHudRank("#2/3"));
   await ada.leavesMatch();
   await ada.seesMatchOver("lose", "YOU LEFT");
+  await ada.ignoresRaceTicks();
   await ada.seesStandings(["#1 Bea", "#1 Cal", "#3 Ada"]);
 
   // Everyone who stayed now ranks above Ada, whatever their Score.
@@ -105,8 +106,8 @@ test("The leader of a Royale leaves mid-Match", async ({ openPlayers }) => {
 
   // Nobody answers the last Round, so Ada still has the highest Score.
   await all(stayed, (p) => p.ignoresRaceTicks());
-  await bea.seesMatchOver("win", "WINNER");
-  await cal.seesMatchOver("lose", "WINNER");
+  await bea.seesMatchOver("win", "WINNER", bea);
+  await cal.seesMatchOver("lose", "WINNER", bea);
   await all(stayed, (p) => p.hearsTicks("Race"));
   await all(stayed, (p) => p.seesStandings(["#1 Bea", "#2 Cal", "#3 Ada"]));
 });

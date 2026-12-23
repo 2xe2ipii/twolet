@@ -41,7 +41,7 @@ test("Duel Blitz from creating a Room to Match Over, then a Draw", async ({
     [bea, "t"],
   ]);
   await ada.seesMatchOver("win", "YOU WIN");
-  await bea.seesMatchOver("lose", "WINNER");
+  await bea.seesMatchOver("lose", "WINNER", ada);
   await all(both, (p) => p.hearsTicks("Race"));
 
   // A second Match in the same Room, where nobody scores.

@@ -2,16 +2,19 @@ import { test as base, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readdirSync } from "node:fs";
 import { recordSounds } from "./soundLog.ts";
-import type { Sound } from "./soundLog.ts";
+import type { SoundKey } from "../../src/state/roomClient.ts";
 
 const SOUND_COUNT = readdirSync("public/sfx").filter((f) =>
   f.endsWith(".wav")
 ).length;
 
+/** Worth enough Points to reach the default Score to win in one Round. */
+export const WINNING_ANSWER = "counterrevolutionary";
+
 /** The last seconds that tick, when the clock runs all the way down. */
 const TICKS = { Countdown: 3, Race: 5 };
 
-export const MODE_BUTTONS = {
+const MODE_BUTTONS = {
   "Duel Sprint":
     "Duel Sprint 2 players First valid word wins the round. Race to the target score.",
   "Duel Blitz":
@@ -108,7 +111,7 @@ export class Player {
    * check, or the end of the test. Ticks run on the clock while other things
    * happen, so `hearsTicks` checks those.
    */
-  async hears(...expected: Sound[]) {
+  async hears(...expected: SoundKey[]) {
     await expect
       .poll(
         async () =>
@@ -140,7 +143,12 @@ export class Player {
 
   /** For a Race that was won early, where the number of ticks is down to luck. */
   async ignoresRaceTicks() {
-    this.ticksHeard = await this.countTicks();
+    const ticks = await this.countTicks();
+    expect(
+      ticks - this.ticksHeard,
+      `ticks ${this.name} hears during a Race`
+    ).toBeLessThanOrEqual(TICKS.Race);
+    this.ticksHeard = ticks;
   }
 
   async expectNothingLeftToHear() {
@@ -149,6 +157,10 @@ export class Player {
       played.filter((s) => s !== "tick").slice(this.soundsHeard),
       `sounds ${this.name} should not have heard`
     ).toEqual([]);
+    expect(
+      played.filter((s) => s === "tick").length - this.ticksHeard,
+      `ticks ${this.name} should not have heard`
+    ).toBe(0);
     expect(running, `${this.name}'s sound is on`).toBe(true);
   }
 
@@ -240,10 +252,21 @@ export class Player {
 
   /**
    * Checks that this player's end screen and end sound tell the same result.
+   * `winner` is the name to expect under the heading, where there is one.
    */
-  async seesMatchOver(result: keyof typeof RESULTS, heading: string) {
+  async seesMatchOver(
+    result: keyof typeof RESULTS,
+    heading: string,
+    winner?: Player
+  ) {
     const { owlet, sound } = RESULTS[result];
     await this.sees(heading);
+    if (winner) {
+      const nameUnderHeading = this.page
+        .getByLabel(heading, { exact: true })
+        .locator("xpath=../following-sibling::*[1]");
+      await expect(nameUnderHeading).toHaveText(winner.name);
+    }
     await expect(
       this.page.getByRole("img", { name: `Owlet, ${owlet}`, exact: true })
     ).toBeVisible();
