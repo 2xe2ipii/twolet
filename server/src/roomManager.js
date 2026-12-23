@@ -440,6 +440,16 @@ const createRoom = (mode = MODES.DUEL) => {
   return rooms[code];
 };
 
+/** Every way into a Room by code comes through here: it ends Searching. */
+const enterRoom = (io, socket, room) => {
+  leaveQueue(socket.id);
+  const offer = Object.values(matchOffers).find(
+    ({ p1, p2 }) => p1.id === socket.id || p2.id === socket.id
+  );
+  if (offer) handleDeclineMatch(io, socket, offer.id);
+  socket.join(room.code);
+};
+
 const createHostRoom = (io, socket, { mode = MODES.DUEL, name } = {}) => {
   const validMode = normalizeMode(mode) || MODES.DUEL;
   const room = createRoom(validMode);
@@ -453,7 +463,7 @@ const createHostRoom = (io, socket, { mode = MODES.DUEL, name } = {}) => {
   room.hostKey = host.key;
   room.hostId = host.id;
 
-  socket.join(room.code);
+  enterRoom(io, socket, room);
 
   const eventName = validMode === MODES.ROYALE ? "joined_room" : "room_created";
   socket.emit(eventName, {
@@ -537,7 +547,7 @@ const joinRoomByCode = (io, socket, rawCode, username) => {
   );
 
   room.players.push(player);
-  socket.join(room.code);
+  enterRoom(io, socket, room);
 
   if (
     !room.hostKey ||
@@ -1386,7 +1396,7 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
 
       player.id = socket.id;
       player.connected = true;
-      socket.join(room.code);
+      enterRoom(io, socket, room);
       transferHostIfNeeded(io, room);
 
       socket.emit("rejoined_room", {
@@ -1408,7 +1418,7 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
 
   player.id = socket.id;
   player.connected = true;
-  socket.join(room.code);
+  enterRoom(io, socket, room);
   transferHostIfNeeded(io, room);
 
   socket.emit("rejoined_room", {
@@ -1432,6 +1442,10 @@ const handleRoyaleRejoin = handleRejoin;
 
 const joinQueue = (io, socket) => {
   if (queue.find((q) => q.id === socket.id)) return;
+  // Pressing Quick Match can cross with the answer to Create Room or Join.
+  if (Object.values(rooms).some((room) => getPlayerById(room, socket.id))) {
+    return;
+  }
   queue.push(socket);
 
   if (queue.length >= DEFAULT_MATCH_SETTINGS[MODES.DUEL].minPlayers) {

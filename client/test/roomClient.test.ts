@@ -724,29 +724,80 @@ describe("roomClient: outgoing player actions", () => {
     assert.equal(state.inQueue, false);
   });
 
-  it("is still searching after leaving a Room, because the queue place is kept", () => {
-    let state = applyPlayerAction(createInitialRoomState(), {
-      type: "joinQueue",
+  const search = (state = createInitialRoomState()) =>
+    applyPlayerAction(state, { type: "joinQueue" }).state;
+  const loseConnection = (state: GameState) =>
+    applyServerEvent(state, { type: "disconnect" }).state;
+  const connect = (state: GameState) =>
+    applyServerEvent(state, { type: "connect", socketId: "sock-2" });
+  const SEARCH_ENDED = {
+    type: "toast",
+    message: "You lost connection, so your search ended.",
+  };
+
+  for (const type of [
+    "room_created",
+    "joined_room",
+    "rejoined_room",
+  ] as const) {
+    it(`stops Searching on ${type}, and stays stopped after leaving`, () => {
+      const inRoom = applyServerEvent(search(), {
+        type,
+        payload: { code: "ABCD", playerKey: "k1", mode: GAME_MODES.ROYALE },
+      }).state;
+      assert.equal(inRoom.inQueue, false);
+      const left = applyPlayerAction(inRoom, { type: "leaveRoom" }).state;
+      assert.equal(left.inQueue, false);
+    });
+  }
+
+  it("keeps Searching when a Room can't be joined or Rejoined", () => {
+    const notFound = applyServerEvent(search(), {
+      type: "error_message",
+      message: "Room not found!",
     }).state;
-    state = applyServerEvent(state, {
-      type: "room_created",
-      payload: { code: "ABCD", playerKey: "k1", mode: GAME_MODES.ROYALE },
+    assert.equal(notFound.inQueue, true);
+    const notRejoined = applyServerEvent(search(), {
+      type: "rejoin_failed",
     }).state;
-    state = applyPlayerAction(state, { type: "leaveRoom" }).state;
-    assert.equal(state.inQueue, true);
+    assert.equal(notRejoined.inQueue, true);
   });
 
-  it("stops searching on Cancel, or when a new connection loses the queue place", () => {
-    const searching = applyPlayerAction(createInitialRoomState(), {
-      type: "joinQueue",
-    }).state;
-    const cancelled = applyPlayerAction(searching, { type: "leaveQueue" });
+  it("stops Searching on Cancel", () => {
+    const cancelled = applyPlayerAction(search(), { type: "leaveQueue" });
     assert.equal(cancelled.state.inQueue, false);
-    const reconnected = applyServerEvent(searching, {
-      type: "connect",
-      socketId: "sock-2",
-    });
-    assert.equal(reconnected.state.inQueue, false);
+  });
+
+  it("stops Searching when the connection is lost, and says so once back online", () => {
+    const offline = loseConnection(search());
+    assert.equal(offline.inQueue, false);
+
+    const back = connect(offline);
+    assert.equal(back.state.inQueue, false);
+    assert.deepEqual(
+      back.effects.filter((e) => e.type === "toast"),
+      [SEARCH_ENDED]
+    );
+
+    const backAgain = connect(loseConnection(back.state));
+    assert.deepEqual(
+      backAgain.effects.filter((e) => e.type === "toast"),
+      []
+    );
+  });
+
+  it("is Searching once online after pressing Quick Match while offline", () => {
+    for (const offline of [
+      createInitialRoomState(),
+      loseConnection(search()),
+    ]) {
+      const online = connect(search(offline));
+      assert.equal(online.state.inQueue, true);
+      assert.deepEqual(
+        online.effects.filter((e) => e.type === "toast"),
+        []
+      );
+    }
   });
 });
 

@@ -17,7 +17,9 @@ async function winInOneRound(winner: Player, loser: Player) {
 
 // Everything about the queue is in one test: the server has a single queue, so
 // two of these at once would pair up each other's players.
-test("Quick Match: Decline, Accept and Rematch", async ({ openPlayers }) => {
+test("Quick Match: Searching, Decline, Accept and Rematch", async ({
+  openPlayers,
+}) => {
   const [ada, bea] = await openPlayers("Ada", "Bea");
   const both = [ada, bea];
 
@@ -25,6 +27,17 @@ test("Quick Match: Decline, Accept and Rematch", async ({ openPlayers }) => {
   await ada.seesText("Searching Duel Sprint...");
   await ada.screenshot("searching");
   await ada.click("Cancel");
+
+  // Creating a Room ends the search, so Bea has nobody to be paired with.
+  await ada.click(QUICK_MATCH);
+  await ada.createsRoom("Duel Sprint");
+  await bea.click(QUICK_MATCH);
+  await bea.seesText("Searching Duel Sprint...");
+  await ada.click("Leave room");
+
+  await bea.losesConnection();
+  await bea.seesText("You lost connection, so your search ended.");
+  await bea.screenshot("search-ended");
 
   await all(both, (p) => p.click(QUICK_MATCH));
   await all(both, (p) => p.sees("MATCH OFFER"));

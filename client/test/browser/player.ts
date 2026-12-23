@@ -1,6 +1,7 @@
 import { test as base, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { readdirSync } from "node:fs";
+import { recordConnections } from "./connections.ts";
 import { recordSounds } from "./soundLog.ts";
 import type { SoundKey } from "../../src/state/roomClient.ts";
 
@@ -202,6 +203,21 @@ export class Player {
     await this.hears("click");
   }
 
+  /** Cuts the connection to the server. The game reconnects by itself. */
+  async losesConnection() {
+    const cut = () =>
+      this.page.evaluate(() => {
+        const open = window.webSockets.filter(
+          (ws) => ws.readyState === WebSocket.OPEN
+        );
+        open.forEach((ws) => ws.close());
+        return open.length;
+      });
+    await expect
+      .poll(cut, { message: `${this.name}'s connection is cut` })
+      .toBe(1);
+  }
+
   /** Returns the code to share, taken from the clipboard. */
   async createsRoom(mode: keyof typeof MODE_BUTTONS) {
     await this.click("Create Room pick a mode · get a code");
@@ -313,6 +329,7 @@ export const test = base.extend<{
         names.map(async (name) => {
           const context = await browser.newContext();
           await context.addInitScript(recordSounds);
+          await context.addInitScript(recordConnections);
           const page = await context.newPage();
           page.on("pageerror", (e) => errors.push(`${name}: ${e.stack ?? e}`));
           const player = new Player(page, name, testInfo.outputDir);

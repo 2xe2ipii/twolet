@@ -149,6 +149,7 @@ export interface MatchOverPayload {
 
 export type ServerWireEvent =
   | { type: "connect"; socketId: string | null }
+  | { type: "disconnect" }
   | { type: "online_count"; count: number }
   | { type: "room_created"; payload: JoinRoomPayload }
   | { type: "joined_room"; payload: JoinRoomPayload }
@@ -302,6 +303,7 @@ export function createInitialRoomState(): GameState {
     pausedRemainingMs: null,
     rematchStatus: null,
     inQueue: false,
+    searchLost: false,
     pendingMatch: null,
     matchSettings: null,
     settingsLimits: null,
@@ -323,7 +325,8 @@ function resetRoomSession(state: GameState): GameState {
     ...createInitialRoomState(),
     mySocketId: state.mySocketId,
     onlineCount: state.onlineCount,
-    // Only a Match Offer, Cancel or a lost connection ends the search.
+    // Entering a Room already ended the search. This keeps one started while
+    // an old Room was failing to Rejoin.
     inQueue: state.inQueue,
     matchWins: state.matchWins,
   };
@@ -475,12 +478,30 @@ export function applyServerEvent(
           payload: ctx.savedSession,
         });
       }
+      if (state.searchLost) {
+        effects.push({
+          type: "toast",
+          message: "You lost connection, so your search ended.",
+        });
+      }
       return {
-        // The queue holds connections, so a new one is not in it.
-        state: { ...state, mySocketId: event.socketId, inQueue: false },
+        // If inQueue is set here, Quick Match was pressed while offline, and
+        // the socket sends that request now.
+        state: { ...state, mySocketId: event.socketId, searchLost: false },
         effects,
       };
     }
+
+    case "disconnect":
+      // The queue holds connections, so losing this one loses the place in it.
+      return {
+        state: {
+          ...state,
+          inQueue: false,
+          searchLost: state.inQueue || state.searchLost,
+        },
+        effects: [],
+      };
 
     case "online_count":
       return {
@@ -497,6 +518,7 @@ export function applyServerEvent(
         roomCode: p.code,
         myRole: p.role ?? null,
         playerKey: p.playerKey,
+        inQueue: false,
         pendingMatch: null,
         mode: normalizeWireMode(p.mode),
         ...(p.hostKey !== undefined ? { hostKey: p.hostKey } : {}),
@@ -1151,7 +1173,7 @@ export function applyPlayerAction(
 
     case "joinQueue":
       return {
-        state: { ...state, inQueue: true },
+        state: { ...state, inQueue: true, searchLost: false },
         effects: [{ type: "emit", event: "join_queue" }],
       };
 

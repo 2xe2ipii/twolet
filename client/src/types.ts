@@ -155,6 +155,8 @@ export interface GameState {
   rematchStatus: RematchStatus | null;
   /** Waiting in the Quick Match queue. A Match Offer takes both players out. */
   inQueue: boolean;
+  /** Losing the connection ended the search, and the player hasn't been told. */
+  searchLost: boolean;
   pendingMatch: PendingMatch | null;
 
   // Round Progress (Royale & Duel Blitz)
