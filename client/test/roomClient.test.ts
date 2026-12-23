@@ -730,10 +730,8 @@ describe("roomClient: outgoing player actions", () => {
     applyServerEvent(state, { type: "disconnect" }).state;
   const connect = (state: GameState) =>
     applyServerEvent(state, { type: "connect", socketId: "sock-2" });
-  const SEARCH_ENDED = {
-    type: "toast",
-    message: "You lost connection, so your search ended.",
-  };
+  const toasts = ({ effects }: ReturnType<typeof connect>) =>
+    effects.flatMap((e) => (e.type === "toast" ? [e.message] : []));
 
   for (const type of [
     "room_created",
@@ -774,16 +772,12 @@ describe("roomClient: outgoing player actions", () => {
 
     const back = connect(offline);
     assert.equal(back.state.inQueue, false);
-    assert.deepEqual(
-      back.effects.filter((e) => e.type === "toast"),
-      [SEARCH_ENDED]
-    );
+    assert.deepEqual(toasts(back), [
+      "You lost connection, so your search ended.",
+    ]);
 
     const backAgain = connect(loseConnection(back.state));
-    assert.deepEqual(
-      backAgain.effects.filter((e) => e.type === "toast"),
-      []
-    );
+    assert.deepEqual(toasts(backAgain), []);
   });
 
   it("is Searching once online after pressing Quick Match while offline", () => {
@@ -793,10 +787,7 @@ describe("roomClient: outgoing player actions", () => {
     ]) {
       const online = connect(search(offline));
       assert.equal(online.state.inQueue, true);
-      assert.deepEqual(
-        online.effects.filter((e) => e.type === "toast"),
-        []
-      );
+      assert.deepEqual(toasts(online), []);
     }
   });
 });

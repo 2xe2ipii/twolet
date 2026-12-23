@@ -57,10 +57,51 @@ describe("Entering a Room ends Searching", () => {
   });
 
   it("keeps Searching after failing to join a Room", () => {
+    const dan = makeSocket("Dan");
+    const room = createRoom(cat);
+    joinRoom(dan, room.code);
+
     search(ada);
     assert.equal(joinRoom(ada, "NOPE"), false);
+    assert.equal(joinRoom(ada, room.code), false, "the Room is full");
+    for (const p of room.players) {
+      RoomManager.setPlayerReady(io, room.code, room, p.key);
+    }
+    RoomManager.startMatch(io, room.code, room, cat.id);
+    assert.equal(joinRoom(ada, room.code), false, "a Match is in progress");
+    assert.deepEqual(
+      eventsFor(ada, "error_message").map((e) => e.payload),
+      ["Room not found!", "Room is full", "Match already in progress"]
+    );
+
     search(bea);
     assert.equal(hasMatchOffer(ada), true);
+    RoomManager.handleLeaveRoom(io, room.code, room, dan.id);
+  });
+
+  it("can start Searching after creating two Rooms and leaving the second", () => {
+    const first = createRoom(ada);
+    const second = createRoom(ada);
+    assert.equal(RoomManager.getRoom(first.code), undefined);
+    RoomManager.handleLeaveRoom(io, second.code, second, ada.id);
+    search(ada);
+    search(bea);
+    assert.equal(hasMatchOffer(ada), true);
+  });
+
+  it("does not start Searching with a Match Offer pending", () => {
+    search(ada);
+    search(bea);
+    // Cancel and Quick Match, pressed while the Match Offer was on its way.
+    RoomManager.leaveQueue(ada.id);
+    search(ada);
+    const [offer] = eventsFor(ada, "match_found");
+    for (const socket of [ada, bea]) {
+      RoomManager.handleAcceptMatch(io, socket, offer.payload.matchId);
+    }
+    search(cat);
+    assert.equal(eventsFor(ada, "match_found").length, 1);
+    assert.equal(hasMatchOffer(cat), false);
   });
 
   it("does not start Searching again after leaving the Room", () => {

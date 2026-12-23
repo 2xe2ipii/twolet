@@ -440,13 +440,22 @@ const createRoom = (mode = MODES.DUEL) => {
   return rooms[code];
 };
 
-/** Every way into a Room by code comes through here: it ends Searching. */
+const pendingMatchOffer = (socketId) =>
+  Object.values(matchOffers).find(
+    ({ p1, p2 }) => p1.id === socketId || p2.id === socketId
+  );
+
+/**
+ * Puts a player who created, joined or Rejoined a Room into it, and nowhere
+ * else: they stop Searching, decline any Match Offer and leave other Rooms.
+ */
 const enterRoom = (io, socket, room) => {
   leaveQueue(socket.id);
-  const offer = Object.values(matchOffers).find(
-    ({ p1, p2 }) => p1.id === socket.id || p2.id === socket.id
-  );
+  const offer = pendingMatchOffer(socket.id);
   if (offer) handleDeclineMatch(io, socket, offer.id);
+  for (const other of Object.values(rooms)) {
+    if (other !== room) handleLeaveRoom(io, other.code, other, socket.id);
+  }
   socket.join(room.code);
 };
 
@@ -1442,7 +1451,9 @@ const handleRoyaleRejoin = handleRejoin;
 
 const joinQueue = (io, socket) => {
   if (queue.find((q) => q.id === socket.id)) return;
-  // Pressing Quick Match can cross with the answer to Create Room or Join.
+  // Pressing Quick Match can cross with a Match Offer, or with the answer to
+  // Create Room or Join, on its way to the player.
+  if (pendingMatchOffer(socket.id)) return;
   if (Object.values(rooms).some((room) => getPlayerById(room, socket.id))) {
     return;
   }

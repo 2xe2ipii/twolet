@@ -103,7 +103,7 @@ Waiting in the queue for a **Match Offer**. Creating or joining a **Room** ends 
 _Avoid_: Queuing
 
 **Match Offer**:
-A pairing proposed by the queue to two players, which each must accept or decline before a **Room** is created. It falls through if either player declines, disconnects or doesn't answer in time; anyone who accepted, or whose opponent declined or disconnected, goes back to **Searching** at the front of the queue.
+A pairing proposed by the queue to two players, which each must accept or decline before a **Room** is created.
 _Avoid_: Match (for the pairing), pending match
 
 **Rematch**:
