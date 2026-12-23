@@ -174,7 +174,14 @@ export type ServerWireEvent =
       type: "pre_game";
       payload: { endsAt: number | null; settings?: MatchSettings | null };
     }
-  | { type: "pick_start"; payload: { endsAt: number | null; round?: number } }
+  | {
+      type: "pick_start";
+      payload: {
+        endsAt: number | null;
+        round?: number;
+        impossiblePair?: string[];
+      };
+    }
   | {
       type: "round_start";
       payload: {
@@ -279,6 +286,7 @@ export function createInitialRoomState(): GameState {
     resultEndsAt: null,
     activeLetters: [],
     lockedLetter: null,
+    impossiblePair: null,
     claimedWords: [],
     battleLog: [],
     opponentTyping: false,
@@ -716,11 +724,12 @@ export function applyServerEvent(
 
     case "pick_start": {
       if (!inRoom) return { state, effects: [] };
-      const { endsAt, round } = event.payload;
+      const { endsAt, round, impossiblePair } = event.payload;
       return {
         state: {
           ...state,
           phase: "PICKING",
+          impossiblePair: impossiblePair ?? null,
           pickEndsAt: endsAt,
           preEndsAt: null,
           roundEndsAt: null,

@@ -9,6 +9,9 @@ A real-time multiplayer word race: given two letters, players race to type a wor
 **Letter Pair**:
 The two **End Letters** of a **Round**. A word answers the pair if it starts with one **End Letter** and ends with the other, in either order.
 
+**Fair Pair**:
+A **Letter Pair** with enough everyday **Answers** that players can be expected to think of one in time. A **Royale** only deals **Fair Pairs**; a **Duel** allows any pair with at least one **Answer**, and otherwise goes back to **Pick**.
+
 **End Letter**:
 Either letter of a **Letter Pair**.
 _Avoid_: P1/P2 letter (P1/P2 name players)

@@ -1,16 +1,6 @@
 // utils.js
-const fs = require("fs");
 const { MATCH_SETTINGS_LIMITS } = require("./matchSettings");
-
-// Read check-word's list ourselves: its own check() runs the player's text as
-// a regular expression, so symbols could match any word or crash the server.
-const words = new Set(
-  fs
-    .readFileSync(require.resolve("check-word/words/en.txt"), "utf8")
-    .split("\n")
-    .map((word) => word.trim())
-    .filter(Boolean)
-);
+const { isWord } = require("./dictionary");
 
 const normalizeCode = (code) =>
   String(code || "")
@@ -47,7 +37,7 @@ const validateMove = (word, letter1, letter2, minLength) => {
     return { isValid: false, reason: `Min ${effectiveMinLength} chars` };
   }
 
-  if (!words.has(cleanWord)) {
+  if (!isWord(cleanWord)) {
     return { isValid: false, reason: "Not a word" };
   }
 

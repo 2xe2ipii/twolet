@@ -15,7 +15,7 @@ import {
   rankRoyalePlayers,
 } from "../src/state/roomClient.ts";
 import { GAME_MODES } from "../src/types.ts";
-import type { LeaderboardEntry, RoomPlayer } from "../src/types.ts";
+import type { GameState, LeaderboardEntry, RoomPlayer } from "../src/types.ts";
 import constants from "../../server/src/constants.js";
 import { deriveRacePose } from "../src/utils/owletPose.ts";
 import {
@@ -885,5 +885,20 @@ describe("roomClient: absorbed selectors", () => {
       ),
       { canStart: true, disabledReason: "" }
     );
+  });
+});
+
+describe("an impossible Letter Pair", () => {
+  it("is shown while both players pick again, and forgotten at the next Pick", () => {
+    const pick = (state: GameState, pair?: string[]) =>
+      applyServerEvent(state, {
+        type: "pick_start",
+        payload: { endsAt: 1, ...(pair ? { impossiblePair: pair } : {}) },
+      }).state;
+
+    const retry = pick(joinDuelRoom().state, ["B", "Q"]);
+    assert.equal(retry.phase, "PICKING");
+    assert.deepEqual(retry.impossiblePair, ["B", "Q"]);
+    assert.equal(pick(retry).impossiblePair, null);
   });
 });

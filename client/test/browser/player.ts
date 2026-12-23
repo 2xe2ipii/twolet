@@ -62,6 +62,23 @@ export class Player {
     ).toBeVisible();
   }
 
+  /** A word in cut-out letters, with every letter on the screen. */
+  async seesWholeWord(word: string) {
+    const label = word.toUpperCase();
+    await this.sees(label);
+    const cutOff = await this.page
+      .getByLabel(label, { exact: true })
+      .evaluate((el) =>
+        [...el.querySelectorAll("span")]
+          .filter((tile) => {
+            const { left, right } = tile.getBoundingClientRect();
+            return left < 0 || right > window.innerWidth;
+          })
+          .map((tile) => tile.textContent)
+      );
+    expect(cutOff, `letters of ${label} off ${this.name}'s screen`).toEqual([]);
+  }
+
   async seesText(text: string | RegExp) {
     await expect(
       this.page.getByText(text, { exact: true }),
@@ -238,7 +255,7 @@ export class Player {
     await this.seesRace();
     await this.readyToType();
     await this.page.keyboard.type(word);
-    await this.sees(word.toUpperCase());
+    await this.seesWholeWord(word);
     await this.page.keyboard.press("Enter");
     await this.hears(...[...word].map(() => "type" as const), "click");
   }

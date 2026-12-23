@@ -171,6 +171,8 @@ export interface GameState {
   resultEndsAt: number | null;
   activeLetters: string[];
   lockedLetter: string | null;
+  /** The picked letters no word fits, while both players pick again. */
+  impossiblePair: string[] | null;
   claimedWords: ClaimedWord[];
   battleLog: LogEntry[];
   matchWord: string;

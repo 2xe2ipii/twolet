@@ -38,16 +38,20 @@ export function Picking({ state }: { state: GameState }) {
       ? "smug"
       : state.lockedLetter
         ? "cheer"
-        : remaining > 0 && remaining < 3000
-          ? "panic"
-          : "idle";
+        : state.impossiblePair
+          ? "laugh"
+          : remaining > 0 && remaining < 3000
+            ? "panic"
+            : "idle";
 
   const owletText =
     state.phase === "PRE"
       ? "Fingers on the keys!"
       : state.lockedLetter
         ? `Locked "${state.lockedLetter}". Let's go!`
-        : "Pick a sneaky letter.";
+        : state.impossiblePair
+          ? `No word fits ${state.impossiblePair.join(" + ")}. Pick again!`
+          : "Pick a sneaky letter.";
 
   return (
     <div className="w-full h-full flex flex-col items-center pt-6 md:pt-10 px-4">

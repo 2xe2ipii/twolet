@@ -1,5 +1,5 @@
-// The real server, except that every random Letter Pair is C and T. About one
-// random pair in fifty has no Answer, which would fail a Royale test by luck.
+// The real server, except that every random Letter Pair is C and T, so the
+// tests know which words will answer it.
 const utils = require("../../../server/src/utils");
 
 let next = "T";

@@ -51,7 +51,14 @@ test("Duel Sprint from creating a Room to Match Over", async ({
   await ada.screenshot("round-result-won");
   await bea.screenshot("round-result-lost");
 
-  // Round 3: one long Answer takes Bea past the Score to win.
+  // Round 3: nothing fits B + Q, so both pick again. Then one long Answer takes
+  // Bea past the Score to win.
+  await pickLetters([
+    [ada, "b"],
+    [bea, "q"],
+  ]);
+  await all(both, (p) => p.seesText("No word fits B + Q. Pick again!"));
+  await ada.screenshot("pick-again");
   await pickLetters([
     [ada, "c"],
     [bea, "y"],
@@ -59,5 +66,6 @@ test("Duel Sprint from creating a Room to Match Over", async ({
   await bea.submits(WINNING_ANSWER);
   await bea.seesMatchOver("win", "YOU WIN");
   await ada.seesMatchOver("lose", "WINNER", bea);
+  await all(both, (p) => p.seesWholeWord(WINNING_ANSWER));
   await all(both, (p) => p.ignoresRaceTicks());
 });
