@@ -1,45 +1,27 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { MODES } = require("../src/constants");
-const {
-  FAIR_PAIR_EVERYDAY_ANSWERS,
-  buildMatchSettings,
-} = require("../src/matchSettings");
-const { MATCH_MODES, MATCH_PHASES, createMatch, act } = require("../src/match");
+const { FAIR_PAIR_EVERYDAY_ANSWERS } = require("../src/matchSettings");
+const { act } = require("../src/match");
+const { startRace } = require("./helpers/startRace");
 const dictionary = require("../src/dictionary");
 
 const { buildDictionary } = dictionary;
 
-function attempt(mode, letters, word) {
-  const settings = buildMatchSettings(MODES[mode]);
-  const rest = [...letters];
-  const deps = { randomLetter: () => rest.shift() };
-  const players = [
-    { key: "alice", name: "Alice" },
-    { key: "bob", name: "Bob" },
-  ];
-  let { match } = createMatch(MATCH_MODES[mode], settings, players, 0);
-  let now = settings.countdownMs;
-  ({ match } = act(match, { type: "Wake" }, now, deps));
-  if (match.phase === MATCH_PHASES.PICK) {
-    now += settings.pickMs;
-    ({ match } = act(match, { type: "Wake" }, now, deps));
-  }
-  assert.equal(match.phase, MATCH_PHASES.RACE);
-  assert.deepEqual(match.letterPair, letters);
+function firstMessageAfterAttempt(mode, letterPair, word) {
+  const { match, now } = startRace(mode, letterPair);
   const action = { type: "Attempt", playerKey: "alice", word };
-  return act(match, action, now + 1).effects.messages[0];
+  return act(match, action, now).effects.messages[0];
 }
 
 describe("Our own words in a Match", () => {
   for (const mode of ["DUEL", "DUEL_BLITZ", "ROYALE"]) {
     it(`count when added (${mode})`, () => {
-      const message = attempt(mode, ["D", "L"], "doomscroll");
+      const message = firstMessageAfterAttempt(mode, ["D", "L"], "doomscroll");
       assert.notEqual(message.type, "AttemptFailed");
     });
 
     it(`are not a word when blocked (${mode})`, () => {
-      const message = attempt(mode, ["R", "D"], "retard");
+      const message = firstMessageAfterAttempt(mode, ["R", "D"], "retard");
       assert.equal(message.type, "AttemptFailed");
       assert.equal(message.payload.reason, "Not a word");
     });
@@ -89,10 +71,10 @@ describe("Which Letter Pairs have an Answer", () => {
 });
 
 describe("Which Letter Pairs are fair", () => {
-  // One everyday Answer short of a Fair Pair.
-  const nearlyEnough = ["cat", "coat", "cent", "cost", "cart", "chat"].slice(
-    0,
-    FAIR_PAIR_EVERYDAY_ANSWERS - 1
+  // One everyday Answer short of a Fair Pair: "cat", "caat", "caaat"...
+  const nearlyEnough = Array.from(
+    { length: FAIR_PAIR_EVERYDAY_ANSWERS - 1 },
+    (_, i) => `c${"a".repeat(i + 1)}t`
   );
   const isFair = (lists) => buildDictionary(lists).isFairPair(["C", "T"], 3);
 
