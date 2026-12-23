@@ -45,8 +45,8 @@ function pickBoth(match, [aliceLetter, bobLetter], now) {
 describe("Letter Pairs dealt in a Royale", () => {
   it("skip pairs with no Answer, and pairs with only obscure ones", () => {
     const { match, now } = start("ROYALE");
-    // Nothing fits B + Q; only "veinstuff" fits F + V.
-    const race = act(match, { type: "Wake" }, now, dealing("BQFVCT"));
+    // Nothing fits B + Q; only "quadruplex" and "quincunx" fit Q + X.
+    const race = act(match, { type: "Wake" }, now, dealing("BQQXCT"));
     assert.deepEqual(race.match.letterPair, ["C", "T"]);
   });
 
@@ -106,7 +106,7 @@ describe("Letter Pairs picked in a Duel", () => {
 
   it("may be nasty, as long as one Answer exists", () => {
     const { match, now } = startPick("DUEL");
-    assert.equal(pickBoth(match, "FV", now).match.phase, MATCH_PHASES.RACE);
+    assert.equal(pickBoth(match, "QX", now).match.phase, MATCH_PHASES.RACE);
   });
 
   it("must have an Answer of the Match's own minimum length", () => {
