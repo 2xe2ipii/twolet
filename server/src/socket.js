@@ -205,7 +205,7 @@ module.exports = (io) => {
     socket.on("disconnect", () => {
       io.emit("online_count", io.engine.clientsCount);
 
-      RoomManager.leaveQueue(socket.id);
+      RoomManager.stopSearching(io, socket.id, "disconnected");
 
       const { rooms } = require("./roomManager");
 

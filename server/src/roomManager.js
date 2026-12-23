@@ -440,6 +440,23 @@ const createRoom = (mode = MODES.DUEL) => {
   return rooms[code];
 };
 
+const pendingMatchOffer = (socketId) =>
+  Object.values(matchOffers).find(
+    ({ p1, p2 }) => p1.id === socketId || p2.id === socketId
+  );
+
+/**
+ * Puts a player who created, joined or Rejoined a Room into it, and nowhere
+ * else: they stop Searching, decline any Match Offer and leave other Rooms.
+ */
+const enterRoom = (io, socket, room) => {
+  stopSearching(io, socket.id, "declined");
+  for (const other of Object.values(rooms)) {
+    if (other !== room) handleLeaveRoom(io, other.code, other, socket.id);
+  }
+  socket.join(room.code);
+};
+
 const createHostRoom = (io, socket, { mode = MODES.DUEL, name } = {}) => {
   const validMode = normalizeMode(mode) || MODES.DUEL;
   const room = createRoom(validMode);
@@ -453,7 +470,7 @@ const createHostRoom = (io, socket, { mode = MODES.DUEL, name } = {}) => {
   room.hostKey = host.key;
   room.hostId = host.id;
 
-  socket.join(room.code);
+  enterRoom(io, socket, room);
 
   const eventName = validMode === MODES.ROYALE ? "joined_room" : "room_created";
   socket.emit(eventName, {
@@ -537,7 +554,7 @@ const joinRoomByCode = (io, socket, rawCode, username) => {
   );
 
   room.players.push(player);
-  socket.join(room.code);
+  enterRoom(io, socket, room);
 
   if (
     !room.hostKey ||
@@ -1386,7 +1403,7 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
 
       player.id = socket.id;
       player.connected = true;
-      socket.join(room.code);
+      enterRoom(io, socket, room);
       transferHostIfNeeded(io, room);
 
       socket.emit("rejoined_room", {
@@ -1408,7 +1425,7 @@ const handleRejoin = (io, socket, code, room, playerKeyOrRole) => {
 
   player.id = socket.id;
   player.connected = true;
-  socket.join(room.code);
+  enterRoom(io, socket, room);
   transferHostIfNeeded(io, room);
 
   socket.emit("rejoined_room", {
@@ -1432,17 +1449,54 @@ const handleRoyaleRejoin = handleRejoin;
 
 const joinQueue = (io, socket) => {
   if (queue.find((q) => q.id === socket.id)) return;
-  queue.push(socket);
-
-  if (queue.length >= DEFAULT_MATCH_SETTINGS[MODES.DUEL].minPlayers) {
-    const s1 = queue.shift();
-    const s2 = queue.shift();
-    createMatchOffer(io, s1, s2);
+  // Pressing Quick Match can cross with a Match Offer, or with the answer to
+  // Create Room or Join, on its way to the player.
+  if (pendingMatchOffer(socket.id)) return;
+  if (Object.values(rooms).some((room) => getPlayerById(room, socket.id))) {
+    return;
   }
+  queue.push(socket);
+  offerNextMatch(io);
+};
+
+const offerNextMatch = (io) => {
+  if (queue.length < DEFAULT_MATCH_SETTINGS[MODES.DUEL].minPlayers) return;
+  const s1 = queue.shift();
+  const s2 = queue.shift();
+  createMatchOffer(io, s1, s2);
 };
 
 const leaveQueue = (socketId) => {
   queue = queue.filter((s) => s.id !== socketId);
+};
+
+const removeMatchOffer = (offer) => {
+  clearTimeout(offer.timer);
+  delete matchOffers[offer.id];
+};
+
+/** Puts a player whose Match Offer fell through back at the front. */
+const searchAgain = (io, socket, whatHappened) => {
+  // Tell them first: they may get their next Match Offer straight away.
+  socket.emit("match_cancelled", {
+    reason: `${whatHappened}. Searching again...`,
+    searching: true,
+  });
+  queue.unshift(socket);
+  offerNextMatch(io);
+};
+
+/**
+ * Takes a player out of the queue and out of any Match Offer. `why` tells the
+ * other player what happened: "declined" or "disconnected".
+ */
+const stopSearching = (io, socketId, why) => {
+  leaveQueue(socketId);
+  const offer = pendingMatchOffer(socketId);
+  if (!offer) return;
+  removeMatchOffer(offer);
+  const other = offer.p1.id === socketId ? offer.p2 : offer.p1;
+  searchAgain(io, other, `Opponent ${why}`);
 };
 
 const createMatchOffer = (io, s1, s2) => {
@@ -1493,38 +1547,37 @@ const handleAcceptMatch = (io, socket, matchId) => {
   });
 
   if (m.p1Accepted && m.p2Accepted) {
-    clearTimeout(m.timer);
+    removeMatchOffer(m);
     finalizeMatch(io, m);
-    delete matchOffers[matchId];
   }
 };
 
 const handleDeclineMatch = (io, socket, matchId) => {
-  const m = matchOffers[matchId];
-  if (!m) return;
-
-  clearTimeout(m.timer);
-
-  const declinedByP1 = m.p1.id === socket.id;
-
-  m.p1.emit("match_cancelled", {
-    reason: declinedByP1 ? "You declined" : "Opponent declined",
-  });
-  m.p2.emit("match_cancelled", {
-    reason: declinedByP1 ? "Opponent declined" : "You declined",
-  });
-
-  delete matchOffers[matchId];
+  const offer = pendingMatchOffer(socket.id);
+  // A Decline can cross with the other player's, which put this player back to
+  // Searching. It still means stop, unless they already have a newer offer.
+  if (offer && offer.id !== matchId) return;
+  stopSearching(io, socket.id, "declined");
 };
 
 const handleMatchTimeout = (io, matchId) => {
   const m = matchOffers[matchId];
   if (!m) return;
-
-  m.p1.emit("match_cancelled", { reason: "Match timed out" });
-  m.p2.emit("match_cancelled", { reason: "Match timed out" });
-
   delete matchOffers[matchId];
+
+  for (const [socket, accepted] of [
+    [m.p1, m.p1Accepted],
+    [m.p2, m.p2Accepted],
+  ]) {
+    if (accepted) {
+      searchAgain(io, socket, "Opponent didn't answer");
+    } else {
+      socket.emit("match_cancelled", {
+        reason: "Match Offer expired. Press Quick Match to search again.",
+        searching: false,
+      });
+    }
+  }
 };
 
 const finalizeMatch = (io, m) => {
@@ -1603,6 +1656,7 @@ module.exports = {
   // 1v1 queue/match
   joinQueue,
   leaveQueue,
+  stopSearching,
   handleAcceptMatch,
   handleDeclineMatch,
 

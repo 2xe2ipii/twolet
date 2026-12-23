@@ -200,6 +200,7 @@ export function useGameSocket(
       dispatchServerEvent({ type: "connect", socketId: socket.id ?? null });
 
     socket.on("connect", onConnect);
+    socket.on("disconnect", () => dispatchServerEvent({ type: "disconnect" }));
     if (socket.connected) {
       onConnect();
     } else {

@@ -136,7 +136,7 @@ export function Lobby({
   const hasAccepted = Boolean(
     state.pendingMatch && acceptedMatchId === state.pendingMatch.matchId
   );
-  const isQueuing = state.inQueue && !state.roomCode;
+  const isSearching = state.inQueue && !state.roomCode;
 
   useEffect(() => {
     const dialog = modeDialogRef.current;
@@ -149,10 +149,10 @@ export function Lobby({
   }, [showModePicker, state.roomCode]);
 
   useEffect(() => {
-    if (!isQueuing) return;
+    if (!isSearching) return;
     const i = window.setInterval(() => setQueueTime((t) => t + 1), 1000);
     return () => clearInterval(i);
-  }, [isQueuing]);
+  }, [isSearching]);
 
   useEffect(() => {
     if (!state.pendingMatch) return;
@@ -628,12 +628,12 @@ export function Lobby({
 
       {/* Owlet + attached speech bubble */}
       <div className="flex items-center justify-center">
-        <Owlet pose={isQueuing ? "panic" : "smug"} size={128} />
+        <Owlet pose={isSearching ? "panic" : "smug"} size={128} />
         <div className="-ml-3 -mt-6 max-w-[165px]">
           <TornBubble
             tail="left"
             tilt={-2}
-            text={isQueuing ? "Finding a worthy rival..." : OWLET_LINES.smug}
+            text={isSearching ? "Finding a worthy rival..." : OWLET_LINES.smug}
           />
         </div>
       </div>
@@ -711,7 +711,7 @@ export function Lobby({
 
       {/* Secondary Low-Profile: Quick Match (Duel Sprint only) */}
       <div className="w-full">
-        {isQueuing ? (
+        {isSearching ? (
           <div className="bg-[#FFFDF7] border-2 border-neutral-900 px-4 py-3 shadow-[3px_4px_0_rgba(0,0,0,.2)] flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 text-left">
               <span className="w-2.5 h-2.5 bg-[#F25F5C] animate-pulse shrink-0" />

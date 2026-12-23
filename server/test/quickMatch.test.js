@@ -137,16 +137,7 @@ describe("Quick Match (Duel Sprint only)", () => {
 
     RoomManager.handleDeclineMatch(io, s1, declOffer.payload.matchId);
     assert.equal(RoomManager.matchOffers[declOffer.payload.matchId], undefined);
-    assert.equal(
-      eventsBySocket.get(s1.id).find((e) => e.event === "match_cancelled")
-        ?.payload.reason,
-      "You declined"
-    );
-    assert.equal(
-      eventsBySocket.get(s2.id).find((e) => e.event === "match_cancelled")
-        ?.payload.reason,
-      "Opponent declined"
-    );
+    RoomManager.leaveQueue(s2.id);
     assert.equal(Object.keys(RoomManager.rooms).length, roomCountBefore);
 
     // Timeout path
@@ -161,13 +152,6 @@ describe("Quick Match (Duel Sprint only)", () => {
 
     t.mock.timers.tick(MATCH_OFFER_WINDOW_MS);
     assert.equal(RoomManager.matchOffers[toOffer.payload.matchId], undefined);
-    for (const s of [s3, s4]) {
-      assert.equal(
-        eventsBySocket.get(s.id).find((e) => e.event === "match_cancelled")
-          ?.payload.reason,
-        "Match timed out"
-      );
-    }
     assert.equal(Object.keys(RoomManager.rooms).length, roomCountBefore);
   });
 

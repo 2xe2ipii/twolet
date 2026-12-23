@@ -98,8 +98,12 @@ The phase in which a **Room** is waiting for its next **Match** to start, while 
 **Quick Match**:
 Getting into a **Duel** without a code via the queue, using a fixed set of **Match Settings** with no **Host** or **Lobby**.
 
+**Searching**:
+Waiting in the queue for a **Match Offer**. Creating or joining a **Room** ends it, and leaving that **Room** doesn't start it again.
+_Avoid_: Queuing
+
 **Match Offer**:
-A pairing proposed by the queue to two players, which each must accept or decline before a **Room** is created.
+A pairing proposed by the queue to two players, which each must accept or decline before a **Room** is created. It falls through if either player declines, disconnects or doesn't answer in time. The other player goes back to **Searching** at the front of the queue, unless they didn't answer in time either.
 _Avoid_: Match (for the pairing), pending match
 
 **Rematch**:
